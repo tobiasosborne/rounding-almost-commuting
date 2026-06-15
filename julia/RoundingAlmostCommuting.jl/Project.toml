@@ -1,0 +1,26 @@
+name = "RoundingAlmostCommuting"
+uuid = "4e4073d6-bcb6-4c2b-9eff-d64d84518cc9"
+authors = ["Tobias Osborne <tobias.j.osborne@gmail.com>"]
+version = "0.1.0"
+
+# Julia bindings for the librac C/arb core (build/librac.so) realizing the
+# rounding algorithm of arXiv:2605.26096. Libpath discovery via Preferences;
+# native-library lifecycle (dlopen + libgmp preload + RTLD_DEEPBIND) in
+# src/librac.jl. Mirrors the ../almost-idempotent-channels ccall-C pattern.
+# NO PYTHON. This is the tracer-bullet increment: only rac_version is bound.
+
+[deps]
+Libdl       = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
+Preferences = "21216c6a-2e73-6563-6e65-726566657250"
+
+[compat]
+julia       = "1.10"
+Libdl       = "1"
+Preferences = "1"
+Test        = "1"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

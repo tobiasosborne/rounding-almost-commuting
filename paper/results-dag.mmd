@@ -1,0 +1,128 @@
+graph TD
+
+  %% Rounding Almost Commuting Hamiltonians (Faisal, Natarajan, Poremba; arXiv:2605.26096)
+  %% Dependency DAG of labelled results. Edges point dependency -> dependent.
+  %% Arrows flow toward thm:transforming-hamiltonian (the headline) and then the applications.
+  %% Node ids are mermaid-safe (':' and '-' replaced by '_').
+
+  subgraph Preliminaries["Section 2 - Preliminaries"]
+    fact_pauli_properties["fact:pauli-properties / Pauli orthogonality"]
+    lem_transitivity_of_almost["lem:transitivity-of-almost-commutatitivty / commutator triangle"]
+    fact_sim_diag["fact:sim-diag / simultaneous diag"]
+    fact_op_norm_ptrace["fact:op-norm-ptrace / ptrace norm bound"]
+    fact_weyl_corollary["fact:weyl-corollary / min-eig stability"]
+    defn_k_LH["defn:k-LH / 2-LH problem"]
+    def_CLH["gamma-2-CLH / commuting LH"]
+    def_ACLH["(gamma,eps)-2-ACLH / almost-commuting LH"]
+  end
+
+  subgraph Qubit["Section 3 - Qubit toolbox"]
+    def_pinching_operator["def:pinching-operator / pinch P_A"]
+    thm_pinch["thm:pinch / pinching bound (exact)"]
+    def_snapping_operator["def:snapping-operator / snap to lambda_max I"]
+    lemma_snapping["lemma:snapping... / snapping bound (exact)"]
+    lem_transitivity["lem:transitivity / gapped transitivity"]
+    lem_transitivity_almost["lem:transitivity-almost / robust transitivity"]
+  end
+
+  subgraph LocalGlobal["Section 4 - Local-to-global"]
+    algebra_fact_pauli_decomp["algebra-fact-pauli-decomposition / local Pauli decomp"]
+    def_gapped_pauli_decomp["def:gapped-pauli-decomp / (s,eta)-gapped"]
+    lem_opnorm_orthog["lem:opnorm-orthog-components / orthog norm lower bound"]
+    thm_comm_propagates_down["thm:comm-propagates-down / commutation propagates"]
+    thm_snapping_2local["thm:snapping-2-local-hamiltonian-term / 2-local -> 1-local"]
+  end
+
+  subgraph MainThm["Section 5 - Main theorem"]
+    lemma_double_extra_cheese["lemma:double-extra-cheese / multi-qubit pinching"]
+    thm_transforming_hamiltonian["thm:transforming-hamiltonian / MAIN rounding 216 eps^1/6"]
+  end
+
+  subgraph Applications["Section 6 - Applications"]
+    thm_aclh_to_clh["thm:aclh-to-clh-reduction / ACLH -> CLH"]
+    corollary_NP_Containment["corollary:NP-Containment / ACLH in NP"]
+    prop_continuity["prop:continuity / Gibbs continuity"]
+    thm_gibbs_reduction["thm:gibbs-reduction / Gibbs reduction"]
+    lem_com_ham_fast["lem:com-ham-fast / fast commuting sim"]
+    sketch_ham_sim["sketch:ham-sim / interaction-picture sim"]
+  end
+
+  subgraph External["External / cited (not proved here)"]
+    ext_weyl["Weyl ineq (lem:spectral-stab) [ext]"]
+    ext_bravyi["thm:clh-in-np / Bravyi-Vyalyi [ext]"]
+    ext_kkr["thm:kkr / 2-LH QMA-complete [ext baseline]"]
+    ext_capel["Capel 2025 Prop 15 [ext]"]
+    ext_sk["Solovay-Kitaev / Dawson-Nielsen [ext]"]
+    ext_lowwiebe["Low-Wiebe Thm 7 [ext]"]
+    ext_watrous["Watrous Thm 6.12 (pinch contractive) [ext]"]
+  end
+
+  %% --- Preliminaries internal / definitions ---
+  fact_pauli_properties --> algebra_fact_pauli_decomp
+  fact_pauli_properties --> thm_comm_propagates_down
+  fact_op_norm_ptrace --> lem_opnorm_orthog
+  ext_weyl --> fact_weyl_corollary
+  defn_k_LH --> def_CLH
+  defn_k_LH --> def_ACLH
+
+  %% --- Qubit toolbox ---
+  def_pinching_operator --> thm_pinch
+  thm_pinch --> lem_transitivity_almost
+  thm_pinch --> lemma_double_extra_cheese
+  def_snapping_operator --> lemma_snapping
+  fact_sim_diag --> lem_transitivity
+  lem_transitivity --> lem_transitivity_almost
+  lem_transitivity --> lemma_double_extra_cheese
+  lem_transitivity_of_almost --> lem_transitivity_almost
+  lem_transitivity_almost --> thm_transforming_hamiltonian
+
+  %% --- Local-to-global ---
+  algebra_fact_pauli_decomp --> def_gapped_pauli_decomp
+  algebra_fact_pauli_decomp --> thm_comm_propagates_down
+  algebra_fact_pauli_decomp --> thm_snapping_2local
+  algebra_fact_pauli_decomp --> lemma_double_extra_cheese
+  lem_opnorm_orthog --> thm_comm_propagates_down
+  def_gapped_pauli_decomp --> thm_snapping_2local
+  def_gapped_pauli_decomp --> thm_transforming_hamiltonian
+  def_snapping_operator --> thm_snapping_2local
+  lemma_snapping --> thm_snapping_2local
+  thm_comm_propagates_down --> lemma_double_extra_cheese
+  thm_comm_propagates_down --> thm_transforming_hamiltonian
+  thm_snapping_2local --> thm_transforming_hamiltonian
+
+  %% --- Main theorem ---
+  def_snapping_operator --> thm_transforming_hamiltonian
+  def_pinching_operator --> thm_transforming_hamiltonian
+  lem_transitivity_of_almost --> thm_transforming_hamiltonian
+  lemma_double_extra_cheese --> thm_transforming_hamiltonian
+  ext_watrous --> lemma_double_extra_cheese
+
+  %% --- Applications ---
+  thm_transforming_hamiltonian --> thm_aclh_to_clh
+  fact_weyl_corollary --> thm_aclh_to_clh
+  def_ACLH --> thm_aclh_to_clh
+  def_CLH --> thm_aclh_to_clh
+  thm_aclh_to_clh --> corollary_NP_Containment
+  ext_bravyi --> corollary_NP_Containment
+  thm_transforming_hamiltonian --> thm_gibbs_reduction
+  prop_continuity --> thm_gibbs_reduction
+  ext_capel --> prop_continuity
+  ext_sk --> lem_com_ham_fast
+  thm_transforming_hamiltonian --> sketch_ham_sim
+  lem_com_ham_fast --> sketch_ham_sim
+  ext_lowwiebe --> sketch_ham_sim
+
+  %% --- Context (baseline, not a build dependency) ---
+  defn_k_LH -.context.-> ext_kkr
+  ext_kkr -.contrast.-> corollary_NP_Containment
+
+  %% --- Styling ---
+  classDef external fill:#eee,stroke:#999,stroke-dasharray:5 3,color:#333;
+  classDef headline fill:#ffd54f,stroke:#c79100,stroke-width:3px,color:#000;
+  classDef definition fill:#e1f5fe,stroke:#0288d1,color:#000;
+  classDef keylemma fill:#c8e6c9,stroke:#2e7d32,stroke-width:2px,color:#000;
+
+  class ext_weyl,ext_bravyi,ext_kkr,ext_capel,ext_sk,ext_lowwiebe,ext_watrous external;
+  class thm_transforming_hamiltonian headline;
+  class def_pinching_operator,def_snapping_operator,def_gapped_pauli_decomp,defn_k_LH,def_CLH,def_ACLH definition;
+  class thm_pinch,lemma_snapping,lem_transitivity_almost,algebra_fact_pauli_decomp,thm_comm_propagates_down,lemma_double_extra_cheese keylemma;
