@@ -65,8 +65,19 @@ static void herm_sr_arb(arb_t s, arb_t r, const acb_mat_t A, slong prec)
     acb_abs(bmag, acb_mat_entry(A, 0, 1), prec); /* |b| */
     arb_sqr(bmag, bmag, prec);            /* |b|^2 */
     arb_mul_2exp_si(bmag, bmag, 2);       /* 4|b|^2 */
-    arb_add(tmp, diff, bmag, prec);
-    arb_sqrt(r, tmp, prec);               /* r = sqrt((a-d)^2 + 4|b|^2) */
+    arb_add(tmp, diff, bmag, prec);       /* (a-d)^2 + 4|b|^2  (mathematically >= 0) */
+    /* arb_sqrtpos, not arb_sqrt (paper/FINDINGS.md §C8): the radicand is a sum of
+     * squares, mathematically >= 0, but its certified enclosure can dip slightly
+     * below 0 when the true value is (near) ZERO — a degenerate Hermitian (b = 0,
+     * a = d, e.g. any multiple of I; def:snapping, main.tex:1319, produces these).
+     * arb_sqrt returns nan +/- inf on a zero-straddling ball (strict real-sqrt
+     * semantics), poisoning rac_2x2_gap_arb / rac_2x2_opnorm_herm_arb and every
+     * arb consumer. arb_sqrtpos takes the sqrt of the ball's NONNEGATIVE part:
+     * on a lower-bound->= 0 ball it is BYTE-FOR-BYTE identical to arb_sqrt (so no
+     * non-degenerate result changes — verified, all-equal over many seeds), and on
+     * a zero-straddler it returns the finite [0, sqrt(ubound)] enclosure that still
+     * contains the true r. */
+    arb_sqrtpos(r, tmp, prec);            /* r = sqrt((a-d)^2 + 4|b|^2) >= 0 — certified */
 
     arb_clear(a); arb_clear(d); arb_clear(diff); arb_clear(bmag); arb_clear(tmp);
 }

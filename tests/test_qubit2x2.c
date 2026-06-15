@@ -442,6 +442,144 @@ static void test_degenerate_eigvals(void)
     acb_mat_clear(M);
 }
 
+/* §C8 REGRESSION (rac-iu1.13). The closed-form gap r = sqrt((a-d)^2 + 4|b|^2)
+ * (herm_sr_arb in src/rac_qubit2x2_arb.c) is a sqrt of a mathematically-nonneg
+ * radicand. The fix replaces arb_sqrt with arb_sqrtpos. The §C8 NaN only fires
+ * when the radicand's certified BALL straddles 0 with a NEGATIVE lower bound;
+ * arb_sqrt then returns nan +/- inf (strict real-sqrt semantics), poisoning
+ * rac_2x2_gap_arb / rac_2x2_opnorm_herm_arb and every arb consumer.
+ *
+ * SKEPTICISM (Rule 2 / Rule 3 — no test tuned to a false trigger): a matrix
+ * built via rac_2x2_d_to_acb_mat has EXACT (zero-radius) entries, so for c*I its
+ * radicand is the EXACT zero ball [0 +/- 0] whose lower bound is 0, NOT below 0 —
+ * arb_sqrt handles it fine (verified: c*I gap stays [0 +/- 0] even with arb_sqrt).
+ * Such a test would NOT discriminate the mutation. The genuine §C8 condition,
+ * the one that bit lem:transitivity, needs a degenerate Hermitian whose entries
+ * arrive as INEXACT balls STRADDLING the degenerate point (a ~= d and b ~= 0 with
+ * residual radii exceeding the tiny midpoints) — exactly what an upstream arb
+ * computation (a pinched residual P_B(A) - lambda I, a commutator) produces. Here
+ * (a-d)^2 + 4|b|^2 has midpoint ~1e-36 but radius ~1e-30, so its lower bound is
+ * negative. We therefore build the acb_mat_t DIRECTLY with straddling entries.
+ *
+ * Asserts a VALUE (Rule 5): the ball is FINITE (the fix) AND tightly encloses the
+ * true gap/op-norm. MUTATION-PROVEN: with arb_sqrt these inputs give gap and
+ * op-norm = nan +/- inf (finite == 0); with arb_sqrtpos they are finite and
+ * enclose the truth. */
+
+/* build a near-degenerate Hermitian acb_mat_t with INEXACT straddling entries:
+ *   A = [[diag + e, off + e'],[conj, diag + e'']],  e,e',e'' ~ +/- 2^err_exp.
+ * diag is the (shared) diagonal value, off the (tiny) off-diagonal midpoint.
+ * The error balls make (a-d) and b straddle 0, so (a-d)^2 + 4|b|^2 has a NEGATIVE
+ * lower bound — the §C8 NaN trigger. */
+static void build_straddle_herm(acb_mat_t M, double diag, double off,
+                                slong err_exp)
+{
+    acb_mat_init(M, 2, 2);
+    arb_ptr a = acb_realref(acb_mat_entry(M, 0, 0));
+    arb_ptr d = acb_realref(acb_mat_entry(M, 1, 1));
+    arb_ptr br = acb_realref(acb_mat_entry(M, 0, 1));
+    arb_ptr cr = acb_realref(acb_mat_entry(M, 1, 0));
+    arb_set_d(a, diag);  arb_add_error_2exp_si(a, err_exp);
+    arb_set_d(d, diag);  arb_add_error_2exp_si(d, err_exp);
+    arb_set_d(br, off);  arb_add_error_2exp_si(br, err_exp);
+    arb_set(cr, br); /* conj of a real off-diagonal */
+}
+
+static void check_straddle_arb(const acb_mat_t M, double true_gap_ub,
+                               double true_opnorm, slong prec)
+{
+    arb_t agap, aon;
+    arb_init(agap); arb_init(aon);
+    rac_2x2_gap_arb(agap, M, prec);
+    rac_2x2_opnorm_herm_arb(aon, M, prec);
+
+    /* (1) the §C8 fix: FINITE certified balls, NOT nan +/- inf. With arb_sqrt
+     * these are nan +/- inf (finite == 0) — this is what the mutation flips. */
+    assert(arb_is_finite(agap) &&
+           "§C8: degenerate gap ball is nan/inf (arb_sqrt not arb_sqrtpos?)");
+    assert(arb_is_finite(aon) &&
+           "§C8: degenerate op-norm ball is nan/inf (arb_sqrt not arb_sqrtpos?)");
+
+    /* (2) VALUE checks (Rule 5). The true gap is ~0 (degenerate): the certified
+     * ball must contain 0 (sqrtpos returns [0, sqrt(ubound)] on a straddler) and
+     * its UPPER bound must not exceed the analytic gap upper bound. The op-norm
+     * (~|diag|, far from 0) must tightly enclose its true value. */
+    assert(arb_contains_zero(agap) &&
+           "§C8: degenerate gap ball must contain 0 (gap ~ 0)");
+    arb_t ub;
+    arf_t lo, hi;
+    arb_init(ub); arf_init(lo); arf_init(hi);
+    arb_get_interval_arf(lo, hi, agap, prec);
+    assert(arf_cmp_d(hi, true_gap_ub) <= 0 &&
+           "§C8: degenerate gap upper bound exceeds analytic bound");
+
+    arb_t wide, slack;
+    arf_t y;
+    arb_init(wide); arb_init(slack); arf_init(y);
+    arb_set_d(slack, 1e-12);
+    arb_set(wide, aon);
+    arb_add_error(wide, slack);
+    arf_set_d(y, true_opnorm);
+    assert(arb_contains_arf(wide, y) &&
+           "§C8: degenerate op-norm ball does not enclose the true op-norm");
+
+    arb_clear(ub); arf_clear(lo); arf_clear(hi);
+    arb_clear(wide); arb_clear(slack); arf_clear(y);
+    arb_clear(agap); arb_clear(aon);
+}
+
+static void test_degenerate_arb_finite(void)
+{
+    const slong prec = 53;
+
+    /* (A) the genuine §C8 trigger — INEXACT straddling entries (the case that
+     * actually returns nan with arb_sqrt; mutation-discriminating). diag = 2.5,
+     * off ~ 1e-18, error balls ~ 2^-50 ~ 8.9e-16. Radicand midpoint ~1e-36,
+     * radius ~1e-30 => negative lower bound. true gap ~ 2*(off+err) <~ 1e-14;
+     * op-norm ~ 2.5. */
+    acb_mat_t M;
+    build_straddle_herm(M, 2.5, 1e-18, -50);
+    check_straddle_arb(M, 1e-13, 2.5, prec);
+    acb_mat_clear(M);
+
+    /* (B) off-diagonal exactly 0 midpoint, diagonal equal-but-inexact: a-d
+     * straddles 0 from the diagonal alone. diag = 3.0, off = 0, err 2^-50. */
+    build_straddle_herm(M, 3.0, 0.0, -50);
+    check_straddle_arb(M, 1e-13, 3.0, prec);
+    acb_mat_clear(M);
+
+    /* (C) even wider error ball (2^-40 ~ 9e-13) to push the radicand's lower
+     * bound further negative; the fix must still return a finite, 0-containing
+     * gap and a finite op-norm enclosing |diag| = 1.0. */
+    build_straddle_herm(M, 1.0, 1e-15, -40);
+    check_straddle_arb(M, 1e-10, 1.0, prec);
+    acb_mat_clear(M);
+
+    /* (D) EXACT c*I via the public d->acb bridge: radicand is the exact zero
+     * ball, so this path does NOT itself trigger the nan (documented above), but
+     * it is the canonical degenerate input and must give gap [0+/-0], op-norm
+     * |c|. Asserted as a finite VALUE for completeness. */
+    const double _Complex cI[4] = {2.5, 0, 0, 2.5};
+    acb_mat_t E;
+    rac_2x2_d_to_acb_mat(E, cI);
+    arb_t agap, aon;
+    arb_init(agap); arb_init(aon);
+    rac_2x2_gap_arb(agap, E, prec);
+    rac_2x2_opnorm_herm_arb(aon, E, prec);
+    assert(arb_is_finite(agap) && arb_contains_zero(agap) &&
+           "§C8: exact c*I gap must be a finite ball containing 0");
+    arb_t wide, slack;
+    arf_t y;
+    arb_init(wide); arb_init(slack); arf_init(y);
+    arb_set(wide, aon); arb_set_d(slack, 1e-12); arb_add_error(wide, slack);
+    arf_set_d(y, 2.5);
+    assert(arb_is_finite(aon) && arb_contains_arf(wide, y) &&
+           "§C8: exact c*I op-norm must be a finite ball enclosing |c|");
+    arb_clear(wide); arb_clear(slack); arf_clear(y);
+    arb_clear(agap); arb_clear(aon);
+    acb_mat_clear(E);
+}
+
 int main(void)
 {
     srand(20260615u);
@@ -452,6 +590,7 @@ int main(void)
     test_double_vs_zheev();
     test_double_vs_arb();
     test_degenerate_eigvals();
+    test_degenerate_arb_finite();
     printf("test_qubit2x2: all assertions passed\n");
     return 0;
 }

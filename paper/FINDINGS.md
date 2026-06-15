@@ -182,6 +182,23 @@ inputs; simdiag uses the commutator only inside an `arb_gt` tolerance test, wher
 `nan` falls through as "not provably greater"). Any future routine that RETURNS a
 norm which can be genuinely zero must use `arb_sqrtpos`. (rac-iu1.4)
 
+**§C8 ROOT FIX (rac-iu1.13).** Fixed at the Layer-0 source: `herm_sr_arb` in
+`src/rac_qubit2x2_arb.c` now uses `arb_sqrtpos` for the gap radicand
+`r=sqrt((a-d)^2+4|b|^2)` — the single site feeding `rac_2x2_gap_arb`,
+`rac_2x2_opnorm_herm_arb`, `rac_2x2_herm_eig_arb` and thus every arb consumer.
+`arb_sqrtpos` is byte-identical to `arb_sqrt` on any ball with a nonnegative lower
+bound (verified), so no non-degenerate output moved; it only clamps the
+zero-straddle. KEY skepticism point (Rule 2): a degenerate matrix built from EXACT
+doubles (`rac_2x2_d_to_acb_mat(c·I)`) has the EXACT zero ball `[0±0]` (lower bound
+0), which `arb_sqrt` already handles — it does NOT discriminate the bug. The real
+§C8 trigger is an INEXACT ball straddling the degenerate point (`a≈d`, `b≈0`,
+radii exceeding the midpoints), as an upstream pinch/commutator residual produces;
+the regression test (`test_qubit2x2.c::test_degenerate_arb_finite`) builds such
+`acb_mat` entries directly. The three consumer workarounds (`rac_transitivity_arb`,
+`rac_transitivity_almost_arb`, `rac_commutator_tri_arb`/`rac_simdiag_arb`) are now
+REDUNDANT and could be simplified back to the frozen primitive (optional, untracked
+cleanup). (rac-iu1.13)
+
 **§C9 (subtlety — the `ε/ξ` self-term in `lem:transitivity-almost` is proof slack,
 not tight for qubits).** `lem:transitivity-almost` (L1410) bounds `||[A,C]|| ≤
 (2ε/ξ)(||A||+||C||+ε/ξ)`. The trailing `+ε/ξ` enters the proof only via
