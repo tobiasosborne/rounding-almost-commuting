@@ -140,38 +140,38 @@ cross-check-before-code, double-vs-arb@prec=53. Done across 5 race-free batches.
 Open in `rac-iu1`: only **rac-iu1.11** (P3, §C8 NaN hardening of `rac_commutator_tri_arb.c`
 + `rac_simdiag_arb.c`) — in flight (background agent). Epic closes when it lands.
 
-## Task 5 — Layer 3-5 (epic rac-h2h): the headline + applications
+## Task 5 — Layer 3-5 (epic rac-h2h): COMPLETE
 
-**Layers 0–4 COMPLETE.** The headline algorithm and everything it rests on is
-built, double/arb-certified, adversarially reviewed, committed. Suite **18/18**.
+**PROJECT COMPLETE.** Every labelled result of arXiv:2605.26096 — Layers 0–5 — is
+a faithful, double/arb-certified, adversarially-reviewed C implementation. **29/29
+beads closed, 25 commits since baseline, clean tree, suite 24/24.**
 
 | bead | result | @ | status |
 |---|---|---|---|
 | rac-h2h.1 | lemma:double-extra-cheese (multi-qubit pinching) | 1803 | ✓ §A3 triangle ĥ_ij to ~2e-16 |
 | rac-h2h.2 | **thm:transforming-hamiltonian** (HEADLINE, 216 ε^1/6) | 1601 | ✓ exact-comm 3.66e-16/480; ratio 0.0185 |
-| rac-h2h.3 | thm:aclh-to-clh-reduction | 1881 | ○ needs fact:weyl-corollary (unbuilt leaf) |
-| rac-h2h.4 | corollary:NP-Containment | 1896 | ● blocked on .3 (+ ext Bravyi–Vyalyi) |
-| rac-h2h.5 | thm:gibbs-reduction | 1935 | ○ ready (+ ext Capel) |
-| rac-h2h.6 | lem:com-ham-fast | 1959 | ○ ready (mostly external SK) |
-| rac-h2h.7 | sketch:ham-sim | 1975 | ● blocked on .2,.6 (sketch only) |
+| rac-h2h.8 | fact:weyl-corollary (λmin stability) | 1042 | ✓ |dΔλmin|≤‖A−B‖, λmin extractor |
+| rac-h2h.3 | thm:aclh-to-clh-reduction | 1881 | ✓ γ'=γ−432 ε^1/6; shift ≤216m ε^1/6 |
+| rac-h2h.4 | corollary:NP-Containment | 1896 | ✓ threshold + NP-witness (ext Bravyi–Vyalyi) |
+| rac-h2h.5 | thm:gibbs-reduction | 1935 | ✓ Gibbs state + Capel continuity (ext) |
+| rac-h2h.6 | lem:com-ham-fast | 1959 | ✓ e^{iHt}=∏e^{ih_i t}; non-vacuity (ext SK) |
+| rac-h2h.7 | sketch:ham-sim | 1975 | ✓ H=Ĥ+Δ, ‖Δ‖≤216m ε^1/6 (ext Low–Wiebe) |
 
 **The headline (rac-h2h.2):** `rac_round.h` + `src/rac_round{,_snap,_pivot,_verify,_arb}.c`.
 Two snapping rounds (η₂=ε^1/3, η₁=√(ε+16η₂)≤5ε^1/6) → per-qubit pivot selection
 (Cases 1/2a/2b) → global pinch (double-extra-cheese). Verified: exact commutation
-`max‖[ĥ_I,ĥ_J]‖=3.66e-16` over 480 random almost-commuting H (inputs checked
-`‖[h_I,h_J]‖≤ε`); per-term ratio `err/(216 ε^1/6)=0.0185`; §A3 triangle — paper
-pivots reproduce `ĥ_ij` to 0, deterministic Case-2b argmax gives a different-but-valid
-exactly-commuting rounding (documented). All 3 review lenses SHIP.
+`max‖[ĥ_I,ĥ_J]‖=3.66e-16` over 480 random almost-commuting H; per-term ratio
+`err/(216 ε^1/6)=0.0185`; §A3 triangle — paper pivots reproduce `ĥ_ij` to 0.
 
-**Next step (Layer 5 applications — wind-down; several lean on EXTERNAL results):**
-First build the deferred leaf **fact:weyl-corollary** (`‖A−B‖≤ε ⇒ |λmin(A)−λmin(B)|≤ε`,
-direct from external Weyl), then **rac-h2h.3 thm:aclh-to-clh-reduction** (the ground-
-energy shift `≤216 m ε^1/6`; FINDINGS §A6: relative gap γ=δ/m, constant DOUBLES
-216→432) → **.4 NP-containment** (threshold γ−432 ε^1/6 ≥ 1/poly(n); + external
-Bravyi–Vyalyi). The remaining apps lean on external results we do NOT reprove
-(CLAUDE.md): **.5 Gibbs** (Capel continuity), **.6 com-ham-fast** (Solovay–Kitaev),
-**.7 ham-sim** (Low–Wiebe, sketch) — implement as light numeric oracles / documented
-sketches, clearly marking the external boundary.
+**External boundary (relied on, NOT reproved; marked in docstrings):** Weyl
+(`fact:weyl-corollary`/`.3`), Bravyi–Vyalyi CLH∈NP (`.4`), Capel continuity (`.5`),
+Solovay–Kitaev (`.6`), Low–Wiebe interaction-picture sim (`.7`).
+
+**No open work.** Possible future polish (all optional, untracked): simplify the
+now-redundant §C8 consumer workarounds back to the root-fixed frontier primitive
+(`rac_transitivity_arb`, `rac_transitivity_almost_arb`, `rac_commutator_tri_arb`,
+`rac_simdiag_arb`); add the abstract-triangle (`main.tex:483`) as a second oracle;
+install/export/pkg-config (deferred from the build skeleton).
 
 ## Methodology notes (carry forward)
 
