@@ -99,29 +99,62 @@ Hostile review caught and we fixed three vacuous cross-checks in `rac_qubit2x2`
 the hardened `assert_certified` pattern (widened-ball containment +
 `radius < 1e-10`) is now the house standard, reused by every later core.
 
-Open follow-up: **rac-bsi.5** (P3) — document a `Δ ≫ √ε_mach` precondition for
-pinch + a near-degenerate test (pinch divides by −Δ; residual ~1e-16/Δ). Outside
-the real operating envelope (pivots are η-gapped, η macroscopic); the epic stays
-`in_progress` until it lands.
+Follow-up **rac-bsi.5** (P3) — DONE; see the next section. The `rac-bsi` epic is
+CLOSED (auto-closed when rac-bsi.5 closed).
 
-## Next step — Task 4: Layer 2 (toward the main theorem)
+## Done — rac-bsi.5 + git tracking established (2026-06-15)
 
-Continue bottom-up per `paper/DEPENDENCY_GRAPH.md`:
-`lem:transitivity` (gapped transitivity, uses `fact:sim-diag`),
-`lem:transitivity-almost` (robust, uses pinch + transitivity + the commutator
-triangle ineq — certify `‖[A,C]‖ ≤ 6ε/ξ` at the hypothesis boundary),
-`def:gapped-pauli-decomp`, `thm:comm-propagates-down` (uses `rac_pauli` +
-`lem:opnorm-orthog-components` + `fact:op-norm-ptrace` — note these two prelim
-helpers are not yet implemented), and `thm:snapping-2-local-hamiltonian-term`.
-Then `lemma:double-extra-cheese` and the headline `thm:transforming-hamiltonian`,
-with the concrete-triangle end-to-end oracle (§A3, `main.tex:748–910`) as the
-Rule-6 headline check. New C cores in `src/rac_*.c` (≤200 LOC), cross-check first,
-hostile-review the math, track in beads under a new epic.
+**rac-bsi.5** (closed): pinch near-threshold operating envelope. `rac_pinch.h`
+documents `Δ(A) ≫ √DBL_EPSILON ≈ 1.5e-8`; the residual `| ‖B−P_A(B)‖ −
+‖[B,A]‖/Δ | ~ DBL_EPSILON/Δ` (NOT 1/Δ²) via TWO channels — projector/rotation +
+commutator/**shift**; the O(1) **shift** is the load-bearing anti-vacuity element,
+NOT the rotation. `test_pinch.c` gained near-threshold double/arb +
+channel-isolating `mechanism` tests. Adversarial review caught a major
+faithfulness bug (the first cut's "blow-up entirely on the LHS / diagonal pivot
+vacuous" claim was numerically false) — fixed. Recorded as **FINDINGS §C7**.
 
-## Housekeeping
+**git:** the repo now tracks the full source (local only, no remote, no CI).
+Commits: `13c432f` baseline (Tasks 1-3), `ff0745a` rac-bsi.5, then Layer-2
+per-leaf commits (below).
 
-Repo is under **git** (local, no remote) + **beads** (prefix `rac`, init
-2026-06-15). The C/Julia source files are present but **untracked** (only the
-`bd init` commit exists) — not committed because the user has not asked; offer
-to commit at a natural boundary. No remote, so the bd-added "git push" session
-protocol does not apply. No CI.
+## Task 4 — Layer 2 (epic rac-iu1): toward thm:transforming-hamiltonian
+
+Build order from `paper/DEPENDENCY_GRAPH.md` (items 13-16) + the unbuilt leaves
+they rest on. Each result = one C core (double + arb, ≤200 LOC/file),
+cross-check-before-code, double-vs-arb@prec=53, hostile-review gate. Dispatched as
+race-free background Workflows (serial implement → parallel read-only review →
+serial remediate).
+
+| bead | result | @ | status |
+|---|---|---|---|
+| rac-iu1.1 | fact:sim-diag | 1022 | ✓ `e285c8e` (larger-gap pivot, §C7 guards) |
+| rac-iu1.2 | lem:transitivity-of-almost (commutator triangle) | 999 | ✓ `5f291c3` |
+| rac-iu1.7 | def:gapped-pauli-decomp | 1470 | ✓ `e1d0ae3` (tri-state arb) |
+| rac-iu1.4 | lem:transitivity (gapped) | 1373 | ◐ batch-2 in flight |
+| rac-iu1.9 | thm:snapping-2-local-hamiltonian-term | 1570 | ◐ batch-2 in flight |
+| rac-iu1.3 | fact:op-norm-ptrace | 1055 | ○ batch-3 (needs NEW 4×4 Herm op-norm) |
+| rac-iu1.5 | lem:opnorm-orthog-components | 1483 | ● blocked on .3 (reuses 4×4 op-norm) |
+| rac-iu1.6 | lem:transitivity-almost (‖[A,C]‖≤6ε/ξ) | 1406 | ● blocked on .4 (.2 done) |
+| rac-iu1.8 | thm:comm-propagates-down | 1534 | ● blocked on .5 |
+
+**Next step:** when batch-2 (`wd9cxnong`) lands → verify + per-leaf commit + close
+.4/.9 (closing .4 unblocks .6). Then **batch-3 = .3 op-norm-ptrace + a 4×4
+Hermitian op-norm primitive** (LAPACKE_zheev double + certified arb enclosure;
+also unblocks .5). Watch **FINDINGS §B2**: implement the GENERAL-PSD
+`‖M‖ ≥ (1/d₂)‖Tr₂ M‖`, NOT the density-matrix version (consumer .5 applies it to
+`T†T`, PSD not trace-1). Then .5→.8, .6, then Layer 3 (lemma:double-extra-cheese)
+→ the headline thm:transforming-hamiltonian, with the concrete-triangle oracle
+(§A3, `main.tex:748–910`) as the Rule-6 end-to-end check.
+
+## Methodology notes (carry forward)
+
+- Orchestration = background Workflows: **serial implement** (one writer/builder —
+  no build-dir race; `CONFIGURE_DEPENDS` auto-globs new `src/`+`tests/` files),
+  **parallel read-only review** (reviewers run `ctest` only, never `cmake --build`),
+  **serial remediate**. Adversarial review (2 lenses: faithfulness, rigor) has
+  caught a real bug in every batch so far — keep the gate.
+- The **§C7** small-gap conditioning (~ε_mach/Δ, two channels) recurs wherever a
+  near-degenerate pivot appears; floor picked-pivot gaps in tests or they go
+  seed-masked-flaky (it bit batch-1 sim-diag).
+- Beads: prefix `rac`, epic `rac-iu1` for Layer 2. No remote, so the bd "git push"
+  session protocol does not apply.
