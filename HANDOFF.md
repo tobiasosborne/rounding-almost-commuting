@@ -117,44 +117,62 @@ vacuous" claim was numerically false) — fixed. Recorded as **FINDINGS §C7**.
 Commits: `13c432f` baseline (Tasks 1-3), `ff0745a` rac-bsi.5, then Layer-2
 per-leaf commits (below).
 
-## Task 4 — Layer 2 (epic rac-iu1): toward thm:transforming-hamiltonian
+## Task 4 — Layer 2 (epic rac-iu1): COMPLETE
 
-Build order from `paper/DEPENDENCY_GRAPH.md` (items 13-16) + the unbuilt leaves
-they rest on. Each result = one C core (double + arb, ≤200 LOC/file),
-cross-check-before-code, double-vs-arb@prec=53, hostile-review gate. Dispatched as
-race-free background Workflows (serial implement → parallel read-only review →
-serial remediate).
+All Layer 2 results built + double/arb-certified + adversarially reviewed +
+committed. Full suite **16/16**. Each = one C core (double + arb, ≤200 LOC/file),
+cross-check-before-code, double-vs-arb@prec=53. Done across 5 race-free batches.
+
+| bead | result | @ | commit |
+|---|---|---|---|
+| rac-iu1.1 | fact:sim-diag | 1022 | `e285c8e` (larger-gap pivot, §C7 guards) |
+| rac-iu1.2 | lem:transitivity-of-almost (commutator triangle) | 999 | `5f291c3` |
+| rac-iu1.7 | def:gapped-pauli-decomp | 1470 | `e1d0ae3` (tri-state arb) |
+| rac-iu1.4 | lem:transitivity (gapped) | 1373 | non-vacuous conclusion oracle; §C8 fix |
+| rac-iu1.9 | thm:snapping-2-local-hamiltonian-term | 1570 | snap-to-λmax, ≤4η |
+| rac-iu1.3 | fact:op-norm-ptrace | 1055 | general-PSD (§B2); arb_ge rigorous |
+| rac-iu1.5 | lem:opnorm-orthog-components | 1483 | per-component + proof-core identity |
+| rac-iu1.6 | lem:transitivity-almost (‖[A,C]‖≤6ε/ξ) | 1406 | §C9 self-term slack |
+| rac-iu1.8 | thm:comm-propagates-down | 1534 | 8×8 lift; proof-identity validates ordering |
+| rac-iu1.10 | rac_op4x4 (infra: 4×4 Herm op-norm) | — | LAPACKE + eig_global_enclosure |
+| rac-iu1.12 | rac_opnxn (infra: general n×n op-norm) | — | anchors on rac_op4x4 |
+
+Open in `rac-iu1`: only **rac-iu1.11** (P3, §C8 NaN hardening of `rac_commutator_tri_arb.c`
++ `rac_simdiag_arb.c`) — in flight (background agent). Epic closes when it lands.
+
+## Task 5 — Layer 3-5 (epic rac-h2h): the headline + applications
 
 | bead | result | @ | status |
 |---|---|---|---|
-| rac-iu1.1 | fact:sim-diag | 1022 | ✓ `e285c8e` (larger-gap pivot, §C7 guards) |
-| rac-iu1.2 | lem:transitivity-of-almost (commutator triangle) | 999 | ✓ `5f291c3` |
-| rac-iu1.7 | def:gapped-pauli-decomp | 1470 | ✓ `e1d0ae3` (tri-state arb) |
-| rac-iu1.4 | lem:transitivity (gapped) | 1373 | ◐ batch-2 in flight |
-| rac-iu1.9 | thm:snapping-2-local-hamiltonian-term | 1570 | ◐ batch-2 in flight |
-| rac-iu1.3 | fact:op-norm-ptrace | 1055 | ○ batch-3 (needs NEW 4×4 Herm op-norm) |
-| rac-iu1.5 | lem:opnorm-orthog-components | 1483 | ● blocked on .3 (reuses 4×4 op-norm) |
-| rac-iu1.6 | lem:transitivity-almost (‖[A,C]‖≤6ε/ξ) | 1406 | ● blocked on .4 (.2 done) |
-| rac-iu1.8 | thm:comm-propagates-down | 1534 | ● blocked on .5 |
+| rac-h2h.1 | lemma:double-extra-cheese (multi-qubit pinching) | 1803 | ○ READY (all deps done) |
+| rac-h2h.2 | **thm:transforming-hamiltonian** (HEADLINE, 216 ε^1/6) | 1601 | ● blocked on .1 |
+| rac-h2h.3 | thm:aclh-to-clh-reduction | 1881 | ● blocked on .2 |
+| rac-h2h.4 | corollary:NP-Containment | 1896 | ● blocked on .3 |
+| rac-h2h.5 | thm:gibbs-reduction | 1935 | ● blocked on .2 (+ ext Capel) |
+| rac-h2h.6 | lem:com-ham-fast | 1959 | ○ ready (mostly external SK) |
+| rac-h2h.7 | sketch:ham-sim | 1975 | ● blocked on .2,.6 (sketch only) |
 
-**Next step:** when batch-2 (`wd9cxnong`) lands → verify + per-leaf commit + close
-.4/.9 (closing .4 unblocks .6). Then **batch-3 = .3 op-norm-ptrace + a 4×4
-Hermitian op-norm primitive** (LAPACKE_zheev double + certified arb enclosure;
-also unblocks .5). Watch **FINDINGS §B2**: implement the GENERAL-PSD
-`‖M‖ ≥ (1/d₂)‖Tr₂ M‖`, NOT the density-matrix version (consumer .5 applies it to
-`T†T`, PSD not trace-1). Then .5→.8, .6, then Layer 3 (lemma:double-extra-cheese)
-→ the headline thm:transforming-hamiltonian, with the concrete-triangle oracle
-(§A3, `main.tex:748–910`) as the Rule-6 end-to-end check.
+**Next step:** batch the Layer 3 helper **rac-h2h.1 lemma:double-extra-cheese**
+(per-term bound `‖h'_ij−h_ij‖ ≤ 4(κ_i/η_i+κ_j/η_j)` + the commutation property;
+reuses pinch, lem:transitivity, thm:comm-propagates-down; external Watrous = pinch
+op-norm-contractive). Then the **headline rac-h2h.2** with the TWO worked triangle
+examples (§A3, `main.tex:483` and `main.tex:748–910`, explicit `ĥ_ij`) as the
+Rule-6 end-to-end oracle — the single most important cross-check in the project.
+Mind the two snapping rounds (η₂=ε^1/3, η₁≤5ε^1/6) and the T₂/T₁/T₀ bookkeeping
+(FINDINGS §B3; the `H_1` vs `H^snp_1` `.tex` slip). Then the Layer 5 applications.
 
 ## Methodology notes (carry forward)
 
 - Orchestration = background Workflows: **serial implement** (one writer/builder —
   no build-dir race; `CONFIGURE_DEPENDS` auto-globs new `src/`+`tests/` files),
   **parallel read-only review** (reviewers run `ctest` only, never `cmake --build`),
-  **serial remediate**. Adversarial review (2 lenses: faithfulness, rigor) has
-  caught a real bug in every batch so far — keep the gate.
+  **serial remediate**. The adversarial gate (2 lenses: faithfulness, rigor)
+  caught a real defect in nearly every batch (vacuous oracle, seed-masked
+  flakiness, false/inaccurate docstring, §C8 NaN) — keep it.
 - The **§C7** small-gap conditioning (~ε_mach/Δ, two channels) recurs wherever a
   near-degenerate pivot appears; floor picked-pivot gaps in tests or they go
-  seed-masked-flaky (it bit batch-1 sim-diag).
-- Beads: prefix `rac`, epic `rac-iu1` for Layer 2. No remote, so the bd "git push"
-  session protocol does not apply.
+  seed-masked-flaky. **§C8**: no zero-straddling `arb_sqrt` — use `arb_sqrtpos`.
+- New infra primitives beyond the paper: `rac_op4x4`, `rac_opnxn` (Hermitian
+  op-norm via LAPACKE_zheev + `acb_mat_eig_global_enclosure`).
+- Beads: prefix `rac`; epics `rac-iu1` (Layer 0-2), `rac-h2h` (Layer 3-5). No
+  remote, so the bd "git push" session protocol does not apply.
