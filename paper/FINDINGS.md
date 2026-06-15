@@ -154,6 +154,34 @@ path reports this honestly: its certified ball widens `~2^{-prec}/Delta`. Tested
 test isolates each channel). Carry this forward to Layer 2, where near-degenerate
 gapped pivots recur (`lem:transitivity`, `def:gapped-pauli-decomp`). (rac-bsi.5)
 
+**§C8 (subtlety — certified `arb_sqrt` returns `nan +/- inf` on a zero-straddling
+ball; use `arb_sqrtpos` for a quantity known `>= 0`).** Implementation note for the
+arb path (not a `.tex` issue). An operator/commutator norm is computed as
+`||C|| = sqrt(lambda_max(C^dag C))`, and `lambda_max` of a 2x2 Hermitian goes
+through the closed-form gap `r = sqrt((a-d)^2 + 4|b|^2)` (`main.tex:984`). BOTH
+sqrt arguments are MATHEMATICALLY `>= 0` (a length, a norm), but their CERTIFIED
+arb enclosures can dip slightly below 0 when the true value is (near) ZERO — and
+FLINT's `arb_sqrt` returns `nan +/- inf` whenever its input ball has a negative
+lower bound (strict real-sqrt semantics). This bites exactly `lem:transitivity`'s
+residual `||[A,C]||`, whose conclusion is `[A,C] = 0`: the residual ball came back
+`nan +/- inf` and every downstream certification (containment, tight radius) was
+vacuous. FIX: `arb_sqrtpos`, which takes the sqrt of the ball's NONNEGATIVE part
+(returns `[0, sqrt(ubound)]` on a zero-straddler) — the certified-correct primitive
+for a provably-nonnegative quantity. In `src/rac_transitivity_arb.c` we compute the
+commutator op-norm on the HERMITIAN `iC` (`C = [A,B]` is anti-Hermitian, `iC`
+Hermitian, `||C|| = ||iC||`) via the closed form with `arb_sqrtpos` for `r`, which
+ALSO avoids the `C^dag C` entry-squaring that drove magnitudes to `~1e-30`. With
+this, the worst certified residual radius over 1000+ seeds is `~2.3e-15` (vs `inf`
+before). NOTE: a norm's enclosure of a zero value sits JUST ABOVE 0, so its ball
+need not literally CONTAIN 0; the faithful certified statement of `[A,C]=0` is a
+tight UPPER BOUND (`<= 1e-12`), which `tests/test_transitivity.c` asserts.
+WARNING: the SAME latent `arb_sqrt`-of-`opnorm(M^dag M)` pattern lives in
+`src/rac_commutator_tri_arb.c` and `src/rac_simdiag_arb.c`; it is harmless THERE
+only because those inputs have non-zero norms (the tri-bound is on non-commuting
+inputs; simdiag uses the commutator only inside an `arb_gt` tolerance test, where a
+`nan` falls through as "not provably greater"). Any future routine that RETURNS a
+norm which can be genuinely zero must use `arb_sqrtpos`. (rac-iu1.4)
+
 ---
 
 ## §D — Local-to-Global framework (L1424–1596)
