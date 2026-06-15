@@ -76,17 +76,26 @@ static void sub4(double _Complex out[4], const double _Complex P[4],
     for (int k = 0; k < 4; k++) out[k] = P[k] - Q[k];
 }
 
-/* ROTATED small-gap Hermitian pivot (the anti-vacuity fixture, rac-bsi.5). Build
+/* GENERIC small-gap Hermitian pivot (the anti-vacuity fixture, rac-bsi.5). Build
  *   A = s*I + (Delta/2) * ( cos th * Z + sin th * ( cos ph * X + sin ph * Y ) )
- * for a GIVEN gap Delta and random shift s and angles th, ph. The Bloch unit
+ * for a GIVEN gap Delta and random O(1) shift s and angles th, ph. The Bloch unit
  * vector n = (sin th cos ph, sin th sin ph, cos th) gives eigenvalues s +- Delta/2,
- * so the gap is EXACTLY Delta; for generic th, ph the off-diagonal A01 != 0, i.e.
- * the eigenbasis is rotated (generic direction). This is essential: a DIAGONAL
- * small-gap A (A01 = 0) pinches to an EXACT diag(1,0)/diag(0,1) projector with no
- * 1/Delta amplification, so the near-threshold residual test would be VACUOUS. The
- * closed-form projector Pi = (lambda_max I - A)/Delta only carries the ~eps/Delta
- * error for a rotated A whose O(Delta) off-diagonal numerator b is formed from O(1)
- * entries (rac_pinch.h operating-envelope note; main.tex:980-985). */
+ * so the gap is EXACTLY Delta; for generic th, ph the off-diagonal A01 != 0 (rotated
+ * eigenbasis). Both the shift s AND the rotation matter for anti-vacuity, via TWO
+ * independent ~DBL_EPSILON/Delta error channels (rac_pinch.h operating-envelope):
+ *   - the O(1) SHIFT s drives the RHS channel ||[B,A]||/Delta: forming [B,A]=BA-AB
+ *     cancels the O(1) s-terms to an O(Delta) result with O(eps_mach) cancellation
+ *     error, then /Delta amplifies it. Active even for a DIAGONAL A (where the pinch
+ *     is exact) — a diagonal SHIFTED pivot already shows the full blow-up.
+ *   - the ROTATION (A01 != 0) drives the LHS channel via the closed-form projector
+ *     Pi = (lambda_max I - A)/Delta (src/rac_qubit2x2.c:75-80), whose O(Delta)
+ *     off-diagonal numerator from an O(1)-scaled b carries O(eps_mach) error /Delta.
+ * The residual collapses to the eps floor (VACUOUS) ONLY for an A that is BOTH
+ * diagonal AND shift-free (all entries O(Delta)) — then neither channel fires. So
+ * the load-bearing anti-vacuity element is the O(1) SHIFT s (not the rotation alone);
+ * this fixture combines both so each channel is exercised. The mechanism contrast
+ * (diag+shift blows up via RHS; rotated+noshift stays at floor) is locked by the
+ * assertion in test_near_threshold_mechanism(). (main.tex:980-985.) */
 static void rand_rotated_pivot(double _Complex A[4], double Delta)
 {
     double s = frand();                    /* O(1) shift */
@@ -101,6 +110,32 @@ static void rand_rotated_pivot(double _Complex A[4], double Delta)
     A[1] = h * (nx - ny * I);                /* b = (Delta/2)(nx - i ny) */
     A[2] = h * (nx + ny * I);                /* conj(b) */
     A[3] = s - h * nz;                       /* d = s - (Delta/2) nz */
+}
+
+/* DIAGONAL small-gap pivot WITH an O(1) shift s: A = diag(s + Delta/2, s - Delta/2)
+ * (A01 = 0, so the LHS pinch is EXACT). Used by test_near_threshold_mechanism to
+ * prove the RHS commutator/Delta channel ALONE produces the ~eps/Delta blow-up. */
+static void rand_diag_shift_pivot(double _Complex A[4], double Delta)
+{
+    double s = frand();                      /* O(1) shift (the load-bearing part) */
+    double h = Delta / 2.0;
+    A[0] = s + h; A[1] = 0; A[2] = 0; A[3] = s - h;
+}
+
+/* ROTATED small-gap pivot with ZERO shift (s = 0): A = (Delta/2) n.sigma, all
+ * entries O(Delta). Used by test_near_threshold_mechanism to prove that the
+ * rotation ALONE (no O(1) shift) does NOT blow up — the residual stays at the eps
+ * floor. (This is the configuration a maintainer who set s=0 reasoning "rotation
+ * is what matters" would silently produce; the test locks that it is vacuous.) */
+static void rand_rot_noshift_pivot(double _Complex A[4], double Delta)
+{
+    double th = M_PI * (frand() + 1.0);
+    double ph = M_PI * (frand() + 1.0);
+    double h = Delta / 2.0;
+    A[0] = h * cos(th);
+    A[1] = h * (sin(th) * cos(ph) - sin(th) * sin(ph) * I);
+    A[2] = h * (sin(th) * cos(ph) + sin(th) * sin(ph) * I);
+    A[3] = -h * cos(th);
 }
 
 /* ---- test 1+2: the exact-equality oracle and commutation ----------------- */
@@ -346,33 +381,50 @@ static void test_double_vs_arb(void)
 /* ---- test 7: near-threshold double residual growth (rac-bsi.5) ----------- */
 
 /* The thm:pinch equality ||B-P_A(B)|| = ||[B,A]||/Delta(A) is EXACT in real
- * arithmetic, but the double-path closed-form projector Pi = (lambda_max I - A)/
- * Delta carries absolute error ~ DBL_EPSILON/Delta (an O(Delta) numerator from
- * O(1) entries, divided by Delta). So the residual
+ * arithmetic, but the double path carries absolute error ~ DBL_EPSILON/Delta via
+ * TWO channels (rac_pinch.h operating-envelope note): the LHS projector Pi =
+ * (lambda_max I - A)/Delta when A is rotated (O(Delta) off-diagonal numerator
+ * /Delta) AND the RHS commutator ||[B,A]||/Delta when A carries an O(1) shift (the
+ * s-terms cancel to an O(Delta) result with O(eps_mach) error, /Delta). So the
+ * residual
  *   R(Delta) = | ||B-P_A(B)|| - ||[B,A]||/Delta |
  * grows ~ DBL_EPSILON/Delta as the gap shrinks. This test certifies that growth
- * law on the ROTATED-pivot fixture (anti-vacuity: a diagonal pivot would stay at
- * the ~DBL_EPSILON floor). It asserts (a) R(Delta) < C * DBL_EPSILON/Delta with a
- * calibrated C, and (b) the blow-up is REAL: worst residual at gap 1e-6 exceeds
- * that at gap 1e-3 by a large factor (the ~1/Delta slope, not a flat floor). */
+ * law on the GENERIC-pivot fixture (rotated AND shifted, so both channels active;
+ * a diagonal-AND-shift-free pivot would stay at the ~DBL_EPSILON floor — see
+ * test_near_threshold_mechanism for the channel-isolating contrast). It asserts
+ * (a) R(Delta) < C * DBL_EPSILON/Delta with a calibrated C, and (b) the blow-up is
+ * REAL: worst residual at gap 1e-6 exceeds that at gap 1e-3 by a large factor (the
+ * ~1/Delta slope, not a flat floor). */
 
 /* Calibrated from the observed max ratio R*Delta/DBL_EPSILON across the sweep.
  * For the fixed seed (20260615) the worst ratio is ~1.4; a 40-seed x 8000-trial
  * probe puts the cross-seed worst at ~1.76 (flat across gaps 1e-3..1e-7, i.e. the
  * eps/Delta law is clean). C = 8 leaves ~4.5x margin over that worst ratio (the
  * "~2-5x" band) while staying FAR below the vacuous bound: a flat DBL_EPSILON
- * floor would need C ~ 4.5e6 at Delta=1e-3 to pass, so this bound has real teeth. */
+ * floor would need C ~ 4.5e6 at Delta=1e-3 to pass, so this bound has real teeth.
+ * The detection floor: the C*eps/Delta upper bound catches an additive
+ * c*eps/Delta^2 conditioning bug for c >~ 1e-5; smaller super-linear coefficients
+ * are caught instead by the arb ball-widening cross-check (test_near_threshold_arb).
+ * NB the ~1.76 worst ratio (hence C=8) assumes IEEE double rounding WITHOUT FMA
+ * contraction, which holds under the project's -std=c11 build (ISO C => GCC defaults
+ * to -ffp-contract=off). A contracted build (-std=gnu11, -ffast-math, or explicit
+ * -ffp-contract=fast) can inflate rare residuals (observed worst ratio up to ~3300
+ * at gap 1e-4) and would require a larger C; keep -ffp-contract=off for this bound. */
 #define RAC_NT_C 8.0
 
-static double worst_residual_at_gap(double Delta, int trials)
+/* Worst thm:pinch residual over `trials` random B, for pivots of gap Delta built
+ * by `make_pivot`. Parameterizing the fixture lets test_near_threshold_mechanism
+ * reuse this with the channel-isolating builders (diag+shift, rotated+noshift). */
+static double worst_residual_at_gap(double Delta, int trials,
+                                    void (*make_pivot)(double _Complex[4], double))
 {
     double worst = 0.0;
     for (int t = 0; t < trials; t++) {
         double _Complex A[4], B[4], P[4], diff[4];
-        rand_rotated_pivot(A, Delta);
+        make_pivot(A, Delta);
         /* fixture sanity: the gap is EXACTLY Delta (anti-vacuity guarantee). */
         assert(fabs(rac_2x2_gap_d(A) - Delta) < 1e-13 * (Delta + 1.0) &&
-               "rotated pivot gap != Delta");
+               "near-threshold pivot gap != Delta");
         rand_general(B);
         rac_2x2_pinch_d(P, A, B);
         sub4(diff, B, P);
@@ -392,7 +444,7 @@ static void test_near_threshold_double(void)
     double worst[4];
 
     for (int g = 0; g < ng; g++) {
-        worst[g] = worst_residual_at_gap(gaps[g], trials);
+        worst[g] = worst_residual_at_gap(gaps[g], trials, rand_rotated_pivot);
         double bound = RAC_NT_C * DBL_EPSILON / gaps[g];
         /* (a) residual stays under the Delta-scaled bound C*eps/Delta. */
         assert(worst[g] < bound &&
@@ -406,7 +458,10 @@ static void test_near_threshold_double(void)
 
     /* (b) STRUCTURAL anti-vacuity: the ~1/Delta blow-up is real. Going from gap
      * 1e-3 to 1e-6 (1000x smaller gap) the worst residual must grow by a large
-     * factor (>= 100x); a flat ~eps_mach floor would give factor ~1. */
+     * factor (>= 100x); a flat ~eps_mach floor would give factor ~1. The two
+     * assertions BRACKET the honest 1/Delta law: this factor>100 check guards the
+     * LOWER side (a flat floor / under-blow / vacuity), while the C*eps/Delta bound
+     * at (a) guards the UPPER side (over-blow, e.g. a 1/Delta^2 conditioning bug). */
     double factor = worst[3] / worst[0];   /* gap 1e-6 vs 1e-3 */
     assert(factor > 100.0 &&
            "near-threshold: residual did not grow ~1/Delta (blow-up absent)");
@@ -414,6 +469,57 @@ static void test_near_threshold_double(void)
     printf("  near-threshold double: R(1e-3)=%.3e R(1e-4)=%.3e R(1e-5)=%.3e "
            "R(1e-6)=%.3e (1e-6/1e-3 factor %.1fx)\n",
            worst[0], worst[1], worst[2], worst[3], factor);
+}
+
+/* ---- test 7b: which feature drives the ~eps/Delta blow-up (rac-bsi.5) ------ */
+
+/* Locks the CORRECTED mechanism (a Law-1 faithfulness guard, from the 2026-06-15
+ * adversarial review of rac-bsi.5). The residual is conditioned ~DBL_EPSILON/Delta
+ * by TWO independent channels; this test pins which fixture feature drives each, so
+ * a future "simplification" cannot silently make the near-threshold test vacuous:
+ *
+ *  (1) DIAGONAL pivot WITH O(1) shift s (A01 = 0 so the LHS pinch is EXACT): shows
+ *      the FULL ~eps/Delta blow-up, ENTIRELY via the RHS ||[B,A]||/Delta channel.
+ *      This refutes "the blow-up is entirely on the LHS" and "a diagonal small-gap A
+ *      pinches exactly [and so] hides it": a diagonal SHIFTED pivot is NOT vacuous.
+ *  (2) ROTATED pivot with ZERO shift (all entries O(Delta)): stays at the eps FLOOR.
+ *      This refutes "the rotation is what matters": rotation ALONE does not blow up.
+ *      (A maintainer who set s=0 reasoning "rotation matters" gets THIS — vacuous.)
+ *
+ * So the load-bearing anti-vacuity element is the O(1) SHIFT s, not the rotation. */
+static void test_near_threshold_mechanism(void)
+{
+    const double Dhi = 1e-3, Dlo = 1e-6;     /* 1000x gap range */
+    const int trials = 4000;
+
+    /* (1) diagonal-with-shift: RHS channel only, must show the full ~1/Delta law. */
+    double dh = worst_residual_at_gap(Dhi, trials, rand_diag_shift_pivot);
+    double dl = worst_residual_at_gap(Dlo, trials, rand_diag_shift_pivot);
+    /* the blow-up is REAL via the RHS even though the pinch (LHS) is exact: */
+    assert(dl > 4.0 * DBL_EPSILON &&
+           "mechanism: diag+shift residual collapsed to eps floor (RHS channel dead)");
+    assert(dl > 100.0 * dh &&
+           "mechanism: diag+shift did not grow ~1/Delta (RHS channel absent)");
+    /* and it obeys the SAME C*eps/Delta bound as the generic fixture. */
+    assert(dl < RAC_NT_C * DBL_EPSILON / Dlo &&
+           "mechanism: diag+shift residual exceeds C*DBL_EPSILON/Delta");
+
+    /* (2) rotated-no-shift: BOTH channels off -> residual pinned at the eps floor,
+     * NOT growing with 1/Delta. This is the vacuous configuration s=0 would yield. */
+    double rh = worst_residual_at_gap(Dhi, trials, rand_rot_noshift_pivot);
+    double rl = worst_residual_at_gap(Dlo, trials, rand_rot_noshift_pivot);
+    assert(rl < 16.0 * DBL_EPSILON &&
+           "mechanism: rotated+noshift residual left the eps floor (unexpected blow-up)");
+    assert(rl < 4.0 * rh + 16.0 * DBL_EPSILON &&
+           "mechanism: rotated+noshift residual grew with 1/Delta (should be flat)");
+    /* the contrast: at the small gap, diag+shift is orders of magnitude above the
+     * rotated-noshift floor (the shift, not the rotation, is load-bearing). */
+    assert(dl > 1e3 * rl &&
+           "mechanism: O(1) shift is not the dominant anti-vacuity feature");
+
+    printf("  near-threshold mechanism: diag+shift R(1e-3)=%.3e R(1e-6)=%.3e "
+           "(RHS blow-up); rot+noshift R(1e-3)=%.3e R(1e-6)=%.3e (eps floor)\n",
+           dh, dl, rh, rl);
 }
 
 /* ---- test 8: near-threshold arb ball widening (rac-bsi.5) ----------------- */
@@ -434,7 +540,12 @@ static void test_near_threshold_double(void)
 #define RAC_NT_CARB 64.0
 
 /* near-threshold certified check: double value in widened ball, radius bounded by
- * C_arb * unit (unit = 2^{-prec}/Delta). Returns the ball radius (for reporting). */
+ * C_arb * unit (unit = 2^{-prec}/Delta). Returns the ball radius (for reporting).
+ * NB the effective containment tolerance is ~2*unit_bound (own ball radius, itself
+ * < unit_bound, PLUS the added unit_bound slack); this is ~32x the actual double
+ * error (~DBL_EPSILON/Delta), so a biased midpoint up to that distance is still
+ * caught, but the bias-detection power is looser than the comfortable-gap
+ * assert_certified (which adds a fixed 1e-12 slack independent of the radius). */
 static double assert_certified_nt(const arb_t ball, double dval, double unit_bound)
 {
     arb_t wide, slack;
@@ -546,6 +657,7 @@ int main(void)
     test_known_case_Z_X();
     test_double_vs_arb();
     test_near_threshold_double();
+    test_near_threshold_mechanism();
     test_near_threshold_arb();
     test_degenerate_doc();
     printf("test_pinch: all assertions passed\n");

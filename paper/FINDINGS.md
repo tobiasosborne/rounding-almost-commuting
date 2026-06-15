@@ -125,6 +125,35 @@ ROBUST `lem:transitivity-almost` (L1406) is consumed only by
 `thm:transforming-hamiltonian` (L1757, L1768). Different consumers — keep them
 distinct.
 
+**§C7 (subtlety — `thm:pinch` finite-precision conditioning has TWO channels, not
+one).** Implementation note for the double path (not a `.tex` issue; the paper's
+equality `||B-P_A(B)|| = ||[B,A]||/Delta(A)`, L1232, is exact in exact arithmetic).
+At small gap the double-path residual `| ||B-P_A(B)|| - ||[B,A]||/Delta(A) |` grows
+like `~DBL_EPSILON/Delta(A)` (NOT `1/Delta^2`), and it does so through TWO
+independent error channels — getting this wrong is an easy and load-bearing trap
+(it was wrong in the first cut of `rac_pinch.h`, caught by adversarial review):
+ - **LHS channel (rotation).** `P_A(B)` is built from the closed-form projector
+   `Pi=(lambda_max I - A)/Delta` (the formula is in `src/rac_qubit2x2.c`, *derived
+   from* the spectral decomposition at L980–985 — L980-985 does NOT print the
+   closed form). The O(Delta) numerator is formed from O(1) entries, carrying
+   O(DBL_EPSILON) absolute error → `~DBL_EPSILON/Delta` in `Pi`. **Active only when
+   A is ROTATED** (off-diagonal `A01 != 0`); a diagonal pivot pinches EXACTLY.
+ - **RHS channel (shift).** `||[B,A]||/Delta` is NOT immune. When `A = sI +
+   (Delta/2) n·sigma` has an O(1) diagonal shift `s`, the commutator `[B,A]=BA-AB`
+   cancels the O(1) `s`-terms to an O(Delta) result with O(DBL_EPSILON) cancellation
+   error; dividing by Delta amplifies to `~DBL_EPSILON/Delta`. **Active whenever
+   there is an O(1) shift, even for a DIAGONAL A.**
+The residual collapses to the `DBL_EPSILON` floor (the near-threshold test would be
+VACUOUS) ONLY when A is BOTH diagonal AND shift-free. So the **load-bearing
+anti-vacuity element is the O(1) shift `s`, not the rotation.** The operating
+envelope is `Delta(A) >> sqrt(DBL_EPSILON) ~ 1.5e-8` (keeps the equality to ~half
+machine precision); the rounding pipeline satisfies it by construction (pivots
+eta-gapped, eta_2=eps^{1/3}, eta_1<=5 eps^{1/6}, L1779, all >> 1.5e-8). The arb
+path reports this honestly: its certified ball widens `~2^{-prec}/Delta`. Tested in
+`tests/test_pinch.c` (`test_near_threshold_{double,arb,mechanism}`; the mechanism
+test isolates each channel). Carry this forward to Layer 2, where near-degenerate
+gapped pivots recur (`lem:transitivity`, `def:gapped-pauli-decomp`). (rac-bsi.5)
+
 ---
 
 ## §D — Local-to-Global framework (L1424–1596)

@@ -32,29 +32,53 @@
  *
  * QUANTITATIVE OPERATING ENVELOPE (Delta(A) >> sqrt(DBL_EPSILON) ~ 1.5e-8).
  * Delta(A) > 0 is necessary but not sufficient for an ACCURATE double-path pinch.
- * The closed-form min-eigenspace projector (rac_qubit2x2.h, main.tex:980-985) is
- *     Pi = (lambda_max I - A) / Delta(A).
- * The numerator (lambda_max I - A) is an O(Delta) quantity formed by subtracting
- * O(1) entries a, d, b, so it carries an O(DBL_EPSILON) ABSOLUTE rounding error;
- * dividing by Delta amplifies that to an absolute error ~ DBL_EPSILON / Delta in
- * Pi (the projector ENTRIES stay O(1) and bounded, but their accuracy degrades).
- * Pi feeds P_A(B) = Pi B Pi + (I-Pi) B (I-Pi), so the thm:pinch residual grows as
- *     | ||B - P_A(B)|| - ||[B,A]||/Delta(A) |  ~  ||B|| * DBL_EPSILON / Delta(A).
- * (The RHS ||[B,A]||/Delta(A) is computed accurately: ||[B,A]|| ~ Delta cancels
- * the division, so the blow-up is entirely on the LHS.) Keeping the exact equality
- * (main.tex:1229-1234) to ~half machine precision, residual < tol with
- * tol ~ sqrt(DBL_EPSILON) ~ 1.5e-8, therefore requires
+ * The thm:pinch residual
+ *     R(Delta) = | ||B - P_A(B)|| - ||[B,A]||/Delta(A) |
+ * grows as ~ ||B|| * DBL_EPSILON / Delta(A) as the gap shrinks. (Empirically
+ * R*Delta/DBL_EPSILON is flat ~ 1 across 7 decades of gap — a clean 1/Delta law,
+ * NOT 1/Delta^2.) TWO INDEPENDENT error channels feed this single ~DBL_EPSILON/Delta
+ * conditioning; either alone suffices, and the test fixture activates both:
+ *
+ *   (LHS channel — ROTATED pivot.) The closed-form min-eigenspace projector (the
+ *   closed form of rac_qubit2x2.h, src/rac_qubit2x2.c:75-80, derived from the
+ *   spectral decomposition at main.tex:980-985) is
+ *       Pi = (lambda_max I - A) / Delta(A).
+ *   When A is ROTATED (generic eigenbasis, A01 != 0), the OFF-DIAGONAL numerator
+ *   entry is the O(Delta) quantity A01 formed from an O(1)-scaled b, so it carries
+ *   O(DBL_EPSILON) ABSOLUTE rounding error; dividing by Delta amplifies that to
+ *   ~ DBL_EPSILON/Delta in Pi. Pi feeds the LHS P_A(B) = Pi B Pi + (I-Pi)B(I-Pi),
+ *   so ||B - P_A(B)|| inherits the error. (For a DIAGONAL A, A01 = 0 exactly, Pi is
+ *   the exact diag(1,0)/diag(0,1) projector, P_A(B) = diag(B11,B22) is exact, and
+ *   this LHS channel is OFF.)
+ *
+ *   (RHS channel — O(1) diagonal SHIFT s.) The RHS ||[B,A]||/Delta(A) is NOT immune.
+ *   When A carries an O(1) diagonal shift s (A = sI + (Delta/2) n.sigma, the generic
+ *   case), forming [B,A] = BA - AB cancels the O(1) s-terms: e.g.
+ *       [B,A]_01 = B11*A01 + B12*A22 - (A11*B12 + A12*B22),
+ *   whose s*B12 contributions cancel to leave an O(Delta) result carrying
+ *   O(DBL_EPSILON * |s*B|) ABSOLUTE cancellation error; dividing by Delta amplifies
+ *   it to ~ DBL_EPSILON/Delta in the RHS. This channel is active even for a DIAGONAL
+ *   pivot (where the LHS is exact): a diagonal A WITH shift s shows the FULL
+ *   ~DBL_EPSILON/Delta blow-up entirely through the RHS.
+ *
+ * The residual collapses to the ~DBL_EPSILON floor (the conditioning becomes
+ * VACUOUS) ONLY when A is BOTH diagonal AND shift-free — all entries O(Delta) — so
+ * neither channel fires. The near-threshold fixture (rand_rotated_pivot) combines a
+ * generic direction (rotated Pi numerator, LHS channel) with an O(1) shift s=frand()
+ * (shifted commutator, RHS channel) precisely so BOTH channels are active; the O(1)
+ * SHIFT s — not the rotation alone — is the load-bearing anti-vacuity element.
+ *
+ * Keeping the exact equality (main.tex:1229-1234) to ~half machine precision,
+ * residual < tol with tol ~ sqrt(DBL_EPSILON) ~ 1.5e-8, therefore requires
  *     Delta(A) > DBL_EPSILON / tol  ~  sqrt(DBL_EPSILON)  ~  1.5e-8.
  * Concretely the worst residual is ~ DBL_EPSILON/Delta: ~1e-12 at Delta=1e-3,
- * ~1e-9 at Delta=1e-6 (a vacuous-looking 1/Delta growth that the diagonal-pivot
- * special case hides because there the numerator is exact). NB the blow-up is real
- * only for a ROTATED pivot (generic eigenbasis, A01 != 0); a diagonal small-gap A
- * pinches exactly. This is a robustness / operating-envelope note, NOT a change to
- * the impl: the rounding pipeline keeps every pivot eta-gapped with eta MACROSCOPIC
- * (eta_2 = eps^{1/3}, eta_1 <= 5 eps^{1/6}; main.tex:1779), comfortably above
- * sqrt(DBL_EPSILON) for any usable eps, so callers satisfy this by construction.
- * The arb path (suffix _arb) does NOT silently lie under a small gap: its certified
- * ball WIDENS as ~ 2^{-prec}/Delta, correctly reporting the lost confidence.
+ * ~1e-9 at Delta=1e-6. This is a robustness / operating-envelope note, NOT a change
+ * to the impl: the rounding pipeline keeps every pivot eta-gapped with eta
+ * MACROSCOPIC (eta_2 = eps^{1/3}, eta_1 <= 5 eps^{1/6}; main.tex:1779), comfortably
+ * above sqrt(DBL_EPSILON) for any usable eps, so callers satisfy this by
+ * construction. The arb path (suffix _arb) does NOT silently lie under a small gap:
+ * its certified ball WIDENS as ~ 2^{-prec}/Delta, correctly reporting lost
+ * confidence.
  *
  * STORAGE CONVENTION (rac.h). Every 2x2 operator is a length-4 ROW-MAJOR
  * `double _Complex` buffer [A00, A01, A10, A11], i.e. A[i*2 + j] = entry (i,j).
