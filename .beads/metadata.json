@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "rounding_almost_commuting",
+  "project_id": "e8fe4d24-7da9-4ce0-803b-8a9c244985d9"
+}

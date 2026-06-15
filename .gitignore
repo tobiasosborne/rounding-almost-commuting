@@ -1,0 +1,18 @@
+# CMake build tree
+/build/
+
+# Julia: package resolves its own Manifest; keep the env-pinned ones only if added
+julia/**/Manifest.toml
+julia/**/LocalPreferences.toml
+*.cov
+*.jl.*.cov
+
+# editor / OS cruft
+*.o
+*.swp
+.DS_Store
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
