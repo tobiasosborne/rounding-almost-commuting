@@ -260,6 +260,101 @@ static void test_double_vs_arb(void)
     }
 }
 
+/* ---- test 5: near-zero-norm arb regression (FINDINGS §C8) ----------------- */
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
+/* The arb general op-norm computes ||M|| = sqrt(lambda_max(M^dagger M)). When M is
+ * (near) ZERO, M^dagger M has entries ~1e-30 whose CERTIFIED enclosure STRADDLES 0,
+ * and the OLD code (rac_2x2_opnorm_herm_arb's internal r = arb_sqrt, plus the outer
+ * arb_sqrt) returned nan +/- inf — a non-finite ball that made the bound
+ * certification vacuous. The HARDENED code (arb_sqrtpos at both sqrt levels,
+ * FINDINGS §C8) must return a FINITE, tight ball. This is the regression witness.
+ *
+ * Construction: B, C are EXACTLY-COMMUTING Hermitians built from an IRRATIONAL-angle
+ * rank-1 projector, so [B,C] is mathematically 0 but its acb enclosure is ~1e-30
+ * with a zero-straddling M^dagger M — the exact trigger. The bound's ||[B,C]|| term
+ * is then the degenerate op-norm inside rac_commutator_tri_bound_arb. A is a generic
+ * (non-degenerate) matrix so [A,C] is nicely nonzero and the test's OWN reference
+ * helper acb_opnorm_general (which still uses plain arb_sqrt) stays finite — the
+ * regression is isolated to the SOURCE's op-norm, not the test scaffold.
+ *
+ * MUTATION (Rule 7): reverting opnorm_general_arb in rac_commutator_tri_arb.c to the
+ * frozen-rac_2x2_opnorm_herm_arb + arb_sqrt route makes rac_commutator_tri_bound_arb
+ * return nan +/- inf here (the ||[B,C]|| term is non-finite, so the whole sum is) ->
+ * the arb_is_finite assert below goes RED. Measured: OLD bound ball = nan +/- inf
+ * (arb_is_finite=0); NEW bound ball is finite (arb_is_finite=1, radius < 1e-13). */
+static void herm_commuting_pair_irrational(double _Complex B[4], double _Complex C[4])
+{
+    /* irrational-angle projector Pi0 = |v><v|; double->acb entries are inexact so
+     * [B,C] enclosure is nonzero (~1e-30) and straddles 0, the §C8 trigger. */
+    double t = 0.6, ph = 1.1;                 /* fixed irrational-ish angles */
+    double _Complex v0 = cos(t);
+    double _Complex v1 = sin(t) * (cos(ph) + sin(ph) * I);
+    double _Complex Pi0[4] = {v0 * conj(v0), v0 * conj(v1),
+                              v1 * conj(v0), v1 * conj(v1)};
+    double b1 = 2.3, b2 = -1.7, c1 = 0.9, c2 = 3.1;
+    for (int k = 0; k < 4; k++) {
+        double _Complex ip = (k == 0 || k == 3) ? 1.0 - Pi0[k] : -Pi0[k];
+        B[k] = b1 * Pi0[k] + b2 * ip;
+        C[k] = c1 * Pi0[k] + c2 * ip;
+    }
+}
+
+static void test_near_zero_norm_arb_finite(void)
+{
+    const slong prec = 53;
+    double _Complex A[4], B[4], C[4];
+    herm_commuting_pair_irrational(B, C);
+    /* A generic, non-degenerate (a fixed Pauli mix) so [A,C] is comfortably
+     * nonzero — the test's reference helper stays finite. */
+    const double _Complex Agen[4] = {1.0, 0.5 - 0.3 * I, 0.5 + 0.3 * I, -0.4};
+    for (int k = 0; k < 4; k++) A[k] = Agen[k];
+
+    /* anti-vacuity: [B,C] is genuinely ~0 (the double path sees ~1e-15), so the
+     * arb M^dagger M enclosure straddles 0 — the §C8 NaN trigger is live in the
+     * bound's ||[B,C]|| term. */
+    assert(rac_2x2_commutator_norm_d(B, C) < 1e-12 &&
+           "regression fixture: [B,C] not ~0 (NaN trigger not exercised)");
+    /* anti-vacuity the other way: [A,C] is genuinely nonzero (reference finite). */
+    assert(rac_2x2_commutator_norm_d(A, C) > 1e-2 &&
+           "regression fixture: [A,C] degenerate (reference would NaN)");
+
+    acb_mat_t Am, Bm, Cm;
+    rac_2x2_d_to_acb_mat(Am, A);
+    rac_2x2_d_to_acb_mat(Bm, B);
+    rac_2x2_d_to_acb_mat(Cm, C);
+
+    arb_t abound;
+    arb_init(abound);
+    rac_commutator_tri_bound_arb(abound, Am, Bm, Cm, prec);
+
+    /* THE REGRESSION ASSERT: the bound ball is FINITE (OLD code: nan +/- inf,
+     * because its ||[B,C]|| term is non-finite on the commuting B,C). */
+    assert(arb_is_finite(abound) &&
+           "FINDINGS §C8: arb commutator-tri bound non-finite on near-zero norms");
+
+    /* the paper inequality ||[A,C]|| <= bound still certifies. We reference
+     * ||[A,C]|| via the DOUBLE path (rac_2x2_commutator_norm_d, never NaN) rather
+     * than the test's acb_opnorm_general scaffold: [A,C] here happens to have
+     * near-EQUAL singular values, so [A,C]^dag [A,C] is ~scalar and the scaffold's
+     * own inner arb_sqrt would itself NaN (the §C8 pattern bites the test helper
+     * too — the SOURCE bound is what we are certifying, not the scaffold). */
+    double lac = rac_2x2_commutator_norm_d(A, C);
+    arf_t lac_arf, blo;
+    arf_init(lac_arf); arf_init(blo);
+    arf_set_d(lac_arf, lac);
+    arb_get_lbound_arf(blo, abound, prec);     /* certified lower bound of bound */
+    assert(arf_cmp(blo, lac_arf) >= 0 &&
+           "arb near-zero: certified bound lower-bound < ||[A,C]|| (inequality unproven)");
+
+    arf_clear(lac_arf); arf_clear(blo);
+    arb_clear(abound);
+    acb_mat_clear(Am); acb_mat_clear(Bm); acb_mat_clear(Cm);
+}
+
 int main(void)
 {
     srand(20260615u);
@@ -267,6 +362,7 @@ int main(void)
     test_tight_B_equals_A();
     test_constant_two_sharpness();
     test_double_vs_arb();
+    test_near_zero_norm_arb_finite();
     printf("test_commutator_tri: all assertions passed\n");
     return 0;
 }

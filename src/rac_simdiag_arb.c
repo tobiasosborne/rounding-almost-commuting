@@ -9,7 +9,12 @@
  *
  * ALGORITHM (mirrors rac_simdiag.c):
  *   0. Assert ||[A,B]|| does not provably exceed RAC_SIMDIAG_COMM_TOL (fact's
- *      hypothesis; Rule 4). ||[A,B]|| = sqrt(lambda_max(C^dag C)), C = AB - BA.
+ *      hypothesis; Rule 4). ||[A,B]|| = ||iC|| via the 2x2 Hermitian closed form on
+ *      iC = i(AB - BA) (anti-Hermitian C -> Hermitian iC), with arb_sqrtpos for the
+ *      provably-nonnegative gap so a (near-)ZERO commutator — the COMMUTING regime
+ *      this routine selects a pivot for — yields a FINITE certified ball, not
+ *      nan +/- inf (FINDINGS §C8). The OLD sqrt(lambda_max(C^dag C)) + arb_sqrt
+ *      route returned nan on a commuting pair, silently passing the arb_gt check.
  *   1. Pick the LARGER-GAP gapped pivot (FINDINGS §C7: conditioning ~2^-prec/Delta,
  *      so the better-gapped of the two valid pivots minimizes the certified ball
  *      radius). Use A when Delta(A) is provably > gaptol AND Delta(A) is not
@@ -20,9 +25,11 @@
  *   2. a_1 = Re Tr[Pi A], a_2 = Re Tr[(I-Pi) A], b_1 = Re Tr[Pi B], b_2 likewise.
  *
  * REUSE (Law 2): Delta from rac_2x2_gap_arb, the lambda_min projector from
- * rac_2x2_herm_eig_arb, the Hermitian op-norm (for ||C^dag C||) from
- * rac_2x2_opnorm_herm_arb — FROZEN Layer-0 primitives. acb_mat_mul for products;
- * no bespoke arb linear algebra.
+ * rac_2x2_herm_eig_arb, the Hermitian op-norm (for ||A||, ||B|| in the tolerance
+ * scale) from rac_2x2_opnorm_herm_arb — FROZEN Layer-0 primitives. The commutator
+ * norm uses the SAME closed form as those primitives but with arb_sqrtpos (FINDINGS
+ * §C8; see commutator_norm_arb). acb_mat_mul for products; no bespoke arb linear
+ * algebra.
  *
  * FAIL-LOUD (Rule 4): the eig/gap primitives assert A,B (numerically) Hermitian;
  * this file additionally asserts the commutation precondition. The gap test uses
@@ -36,23 +43,64 @@
 
 #include "rac/rac_qubit2x2.h"
 
-/* ||[A,B]|| as an arb ball: C = AB - BA, then sqrt(lambda_max(C^dag C)) via the
- * Hermitian op-norm of the PSD matrix C^dag C. */
+/* ||[A,B]|| as an arb ball. A,B are Hermitian (asserted upstream via the eig/gap
+ * primitives), so C = [A,B] = AB - BA is ANTI-Hermitian (C^dag = -C) and iC is
+ * HERMITIAN with ||C|| = ||iC|| = max(|lambda_min(iC)|, |lambda_max(iC)|). We take
+ * that via the 2x2 Hermitian closed form (main.tex:984): for iC = [[a,b],[b*,d]]
+ * (a,d real), s = (a+d)/2, r = sqrt((a-d)^2 + 4|b|^2), ||iC|| = max(|s-r/2|,|s+r/2|).
+ *
+ * WHY NOT the frozen rac_2x2_opnorm_herm_arb(C^dag C) + arb_sqrt path (FINDINGS
+ * §C8). When [A,B] is (near) ZERO — exactly the commuting regime simdiag selects
+ * a pivot for — C^dag C has entries ~1e-30 with a CERTIFIED enclosure that
+ * STRADDLES 0, and rac_2x2_opnorm_herm_arb's internal r = arb_sqrt of a
+ * zero-straddling ball returns nan +/- inf (arb's strict sqrt semantics), so the
+ * commutator norm came back nan and the commutation precondition test (arb_gt
+ * against ctol) was vacuous — the nan fell through as "not provably greater". The
+ * quantities under BOTH sqrt levels are MATHEMATICALLY >= 0 (r a length, ||.|| a
+ * norm), so arb_sqrtpos is the certified-correct primitive: on a zero-straddling
+ * ball it returns [0, sqrt(ubound)] — tight, finite, still bounding the true value.
+ * Working on iC directly (one sqrtpos for r) also avoids the C^dag C entry-squaring
+ * that drove the magnitudes to ~1e-30. Same closed form (main.tex:984) as the
+ * frozen primitive, differing only in sqrtpos for the provably-nonnegative r. This
+ * matches src/rac_transitivity_arb.c's commutator_norm_arb. */
 static void commutator_norm_arb(arb_t out, const acb_mat_t A, const acb_mat_t B,
                                 slong prec)
 {
-    acb_mat_t AB, BA, C, Ch, G;
-    acb_mat_init(AB, 2, 2); acb_mat_init(BA, 2, 2); acb_mat_init(C, 2, 2);
-    acb_mat_init(Ch, 2, 2); acb_mat_init(G, 2, 2);
+    acb_mat_t AB, BA, C, iC;
+    acb_mat_init(AB, 2, 2); acb_mat_init(BA, 2, 2);
+    acb_mat_init(C, 2, 2); acb_mat_init(iC, 2, 2);
     acb_mat_mul(AB, A, B, prec);
     acb_mat_mul(BA, B, A, prec);
-    acb_mat_sub(C, AB, BA, prec);                 /* C = [A,B] */
-    acb_mat_conjugate_transpose(Ch, C);
-    acb_mat_mul(G, Ch, C, prec);                  /* G = C^dag C (PSD Hermitian) */
-    rac_2x2_opnorm_herm_arb(out, G, prec);        /* lambda_max(G) */
-    arb_sqrt(out, out, prec);                     /* ||C|| = sqrt(lambda_max) */
-    acb_mat_clear(AB); acb_mat_clear(BA); acb_mat_clear(C);
-    acb_mat_clear(Ch); acb_mat_clear(G);
+    acb_mat_sub(C, AB, BA, prec);                 /* C = [A,B] (anti-Hermitian) */
+    acb_t imm;
+    acb_init(imm);
+    acb_onei(imm);
+    acb_mat_scalar_mul_acb(iC, C, imm, prec);     /* iC (Hermitian); ||C|| = ||iC|| */
+
+    /* closed-form Hermitian op-norm of iC with sqrtpos for the nonnegative gap. */
+    arb_t a, d, b, s, r, lo, hi;
+    arb_init(a); arb_init(d); arb_init(b);
+    arb_init(s); arb_init(r); arb_init(lo); arb_init(hi);
+    arb_set(a, acb_realref(acb_mat_entry(iC, 0, 0)));   /* a (real diagonal) */
+    arb_set(d, acb_realref(acb_mat_entry(iC, 1, 1)));   /* d */
+    acb_abs(b, acb_mat_entry(iC, 0, 1), prec);          /* |b| */
+    arb_add(s, a, d, prec);
+    arb_mul_2exp_si(s, s, -1);                    /* s = (a+d)/2 */
+    arb_sub(r, a, d, prec);
+    arb_sqr(r, r, prec);                          /* (a-d)^2 */
+    arb_sqr(b, b, prec);
+    arb_mul_2exp_si(b, b, 2);                      /* 4|b|^2 */
+    arb_add(r, r, b, prec);                       /* (a-d)^2 + 4|b|^2 (>= 0) */
+    arb_sqrtpos(r, r, prec);                      /* r = sqrt(>= 0) — certified */
+    arb_mul_2exp_si(r, r, -1);                    /* r/2 */
+    arb_sub(lo, s, r, prec); arb_abs(lo, lo);
+    arb_add(hi, s, r, prec); arb_abs(hi, hi);
+    arb_max(out, lo, hi, prec);                   /* ||iC|| = max(|s-r/2|,|s+r/2|) */
+
+    arb_clear(a); arb_clear(d); arb_clear(b);
+    arb_clear(s); arb_clear(r); arb_clear(lo); arb_clear(hi);
+    acb_clear(imm);
+    acb_mat_clear(AB); acb_mat_clear(BA); acb_mat_clear(C); acb_mat_clear(iC);
 }
 
 /* Re Tr[P M] for 2x2 acb_mat P, M: Re( P00 M00 + P01 M10 + P10 M01 + P11 M11 ). */

@@ -399,6 +399,136 @@ static void test_double_vs_arb(void)
     }
 }
 
+/* ---- test 6: near-zero-norm arb regression (FINDINGS §C8) ----------------- */
+
+/* rac_simdiag_arb's commutation precondition asserts ||[A,B]|| does not provably
+ * exceed ctol, where ||[A,B]|| is computed as a certified arb ball. For the
+ * COMMUTING pairs simdiag is designed for, [A,B] is (near) ZERO, so the OLD norm
+ * route (rac_2x2_opnorm_herm_arb(C^dag C) + arb_sqrt, both internally arb_sqrt of
+ * a zero-straddling ~1e-30 ball) returned nan +/- inf — which fell through the
+ * arb_gt precondition test as "not provably greater" (a SILENT NaN, the §C8
+ * hazard). The HARDENED route (iC-Hermitian closed form + arb_sqrtpos) returns a
+ * FINITE, tight ball that DECIDES the precondition honestly.
+ *
+ * This test replicates the SOURCE's hardened commutator_norm_arb (iC-Hermitian
+ * closed form with arb_sqrtpos for the gap; identical to the routine now in
+ * rac_simdiag_arb.c and rac_transitivity_arb.c) on an irrational-angle commuting
+ * pair and asserts the result is arb_is_finite — the OLD route is non-finite here.
+ * It also drives rac_simdiag_arb end-to-end on the same pair to confirm the now-
+ * finite precondition does not spuriously abort.
+ *
+ * MUTATION (Rule 7): swapping commutator_norm_NEW below for commutator_norm_OLD
+ * makes the arb_is_finite assert go RED. Measured on the fixture pair: OLD ball =
+ * nan +/- inf (arb_is_finite=0); NEW ball = ~[0 +/- 2e-15], arb_is_finite=1. The
+ * source carries the SAME fix, so reverting rac_simdiag_arb.c's commutator_norm_arb
+ * to the C^dag C + arb_sqrt route reintroduces the SILENT NaN in the precondition. */
+
+/* iC-Hermitian closed form with sqrtpos — a faithful replica of the SOURCE's
+ * hardened rac_simdiag_arb.c::commutator_norm_arb (A,B Hermitian -> [A,B]
+ * anti-Hermitian -> iC Hermitian, ||[A,B]|| = ||iC||). */
+static void commutator_norm_NEW(arb_t out, const acb_mat_t A, const acb_mat_t B,
+                                slong prec)
+{
+    acb_mat_t AB, BA, C, iC;
+    acb_mat_init(AB, 2, 2); acb_mat_init(BA, 2, 2);
+    acb_mat_init(C, 2, 2); acb_mat_init(iC, 2, 2);
+    acb_mat_mul(AB, A, B, prec); acb_mat_mul(BA, B, A, prec);
+    acb_mat_sub(C, AB, BA, prec);
+    acb_t imm; acb_init(imm); acb_onei(imm);
+    acb_mat_scalar_mul_acb(iC, C, imm, prec);
+    arb_t a, d, b, s, r, lo, hi;
+    arb_init(a); arb_init(d); arb_init(b);
+    arb_init(s); arb_init(r); arb_init(lo); arb_init(hi);
+    arb_set(a, acb_realref(acb_mat_entry(iC, 0, 0)));
+    arb_set(d, acb_realref(acb_mat_entry(iC, 1, 1)));
+    acb_abs(b, acb_mat_entry(iC, 0, 1), prec);
+    arb_add(s, a, d, prec); arb_mul_2exp_si(s, s, -1);
+    arb_sub(r, a, d, prec); arb_sqr(r, r, prec);
+    arb_sqr(b, b, prec); arb_mul_2exp_si(b, b, 2);
+    arb_add(r, r, b, prec); arb_sqrtpos(r, r, prec); arb_mul_2exp_si(r, r, -1);
+    arb_sub(lo, s, r, prec); arb_abs(lo, lo);
+    arb_add(hi, s, r, prec); arb_abs(hi, hi);
+    arb_max(out, lo, hi, prec);
+    arb_clear(a); arb_clear(d); arb_clear(b);
+    arb_clear(s); arb_clear(r); arb_clear(lo); arb_clear(hi);
+    acb_clear(imm);
+    acb_mat_clear(AB); acb_mat_clear(BA); acb_mat_clear(C); acb_mat_clear(iC);
+}
+
+/* the OLD (un-hardened) route, for the documented mutation contrast only:
+ * sqrt(lambda_max(C^dag C)) via the frozen herm op-norm + plain arb_sqrt. */
+static void commutator_norm_OLD(arb_t out, const acb_mat_t A, const acb_mat_t B,
+                                slong prec)
+{
+    acb_mat_t AB, BA, C, Ch, G;
+    acb_mat_init(AB, 2, 2); acb_mat_init(BA, 2, 2); acb_mat_init(C, 2, 2);
+    acb_mat_init(Ch, 2, 2); acb_mat_init(G, 2, 2);
+    acb_mat_mul(AB, A, B, prec); acb_mat_mul(BA, B, A, prec);
+    acb_mat_sub(C, AB, BA, prec);
+    acb_mat_conjugate_transpose(Ch, C);
+    acb_mat_mul(G, Ch, C, prec);
+    rac_2x2_opnorm_herm_arb(out, G, prec);
+    arb_sqrt(out, out, prec);
+    acb_mat_clear(AB); acb_mat_clear(BA); acb_mat_clear(C);
+    acb_mat_clear(Ch); acb_mat_clear(G);
+}
+
+static void test_near_zero_norm_arb_finite(void)
+{
+    const slong prec = 53;
+    /* irrational-angle commuting Hermitian pair: [A,B] = 0 mathematically, but the
+     * acb enclosure is ~1e-30 straddling 0 — the §C8 NaN trigger. */
+    double t = 0.6, ph = 1.1;
+    double _Complex v0 = cos(t);
+    double _Complex v1 = sin(t) * (cos(ph) + sin(ph) * I);
+    double _Complex Pi0[4] = {v0 * conj(v0), v0 * conj(v1),
+                              v1 * conj(v0), v1 * conj(v1)};
+    double _Complex A[4], B[4];
+    spectral_build(A, 2.3, -1.7, Pi0);
+    spectral_build(B, 0.9, 3.1, Pi0);
+
+    /* anti-vacuity: the pair genuinely commutes (double path sees ~1e-15), so the
+     * arb C^dag C enclosure straddles 0 — the OLD route's NaN trigger is live. */
+    assert(rac_2x2_commutator_norm_d(A, B) < 1e-12 &&
+           "regression fixture: [A,B] not ~0 (NaN trigger not exercised)");
+
+    acb_mat_t Am, Bm;
+    rac_2x2_d_to_acb_mat(Am, A);
+    rac_2x2_d_to_acb_mat(Bm, B);
+
+    /* document the OLD failure: the un-hardened route is non-finite here. */
+    arb_t cn_old, cn_new;
+    arb_init(cn_old); arb_init(cn_new);
+    commutator_norm_OLD(cn_old, Am, Bm, prec);
+    assert(!arb_is_finite(cn_old) &&
+           "mutation witness: OLD commutator_norm route should be non-finite here");
+
+    /* THE REGRESSION ASSERT: the hardened route (the SOURCE's routine) is FINITE. */
+    commutator_norm_NEW(cn_new, Am, Bm, prec);
+    assert(arb_is_finite(cn_new) &&
+           "FINDINGS §C8: hardened simdiag commutator norm non-finite on commuting pair");
+    /* and it is a tight UPPER bound on the true ||[A,B]|| = 0 (the norm's enclosure
+     * sits just above 0; a tight upper bound is the faithful certified statement). */
+    arb_t ub; arb_init(ub); arb_set_d(ub, 1e-12);
+    assert(!arb_gt(cn_new, ub) &&
+           "FINDINGS §C8: hardened commutator norm not a tight (<=1e-12) bound");
+    arb_clear(ub);
+
+    /* end-to-end: rac_simdiag_arb must run (finite precondition does not abort)
+     * and return a valid reconstruction on the same commuting pair. */
+    acb_mat_t Pim; acb_mat_init(Pim, 2, 2);
+    arb_t aa1, aa2, ab1, ab2;
+    arb_init(aa1); arb_init(aa2); arb_init(ab1); arb_init(ab2);
+    rac_simdiag_arb(Am, Bm, Pim, aa1, aa2, ab1, ab2, prec);
+    assert(arb_is_finite(aa1) && arb_is_finite(aa2) &&
+           arb_is_finite(ab1) && arb_is_finite(ab2) &&
+           "FINDINGS §C8: simdiag eigenvalue balls non-finite on commuting pair");
+
+    arb_clear(cn_old); arb_clear(cn_new);
+    arb_clear(aa1); arb_clear(aa2); arb_clear(ab1); arb_clear(ab2);
+    acb_mat_clear(Pim); acb_mat_clear(Am); acb_mat_clear(Bm);
+}
+
 int main(void)
 {
     srand(20260615u);
@@ -407,6 +537,7 @@ int main(void)
     test_both_degenerate();
     test_noncommuting_doc();
     test_double_vs_arb();
+    test_near_zero_norm_arb_finite();
     printf("test_simdiag: all assertions passed\n");
     return 0;
 }
