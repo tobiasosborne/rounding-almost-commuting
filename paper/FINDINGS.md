@@ -182,6 +182,19 @@ inputs; simdiag uses the commutator only inside an `arb_gt` tolerance test, wher
 `nan` falls through as "not provably greater"). Any future routine that RETURNS a
 norm which can be genuinely zero must use `arb_sqrtpos`. (rac-iu1.4)
 
+**§C9 (subtlety — the `ε/ξ` self-term in `lem:transitivity-almost` is proof slack,
+not tight for qubits).** `lem:transitivity-almost` (L1410) bounds `||[A,C]|| ≤
+(2ε/ξ)(||A||+||C||+ε/ξ)`. The trailing `+ε/ξ` enters the proof only via
+`||A'|| ≤ ||A||+ε/ξ` (the pinched `A'=P_B(A)`, triangle ineq; cf. §C4). Empirically,
+for 2×2 Hermitian `A,B,C` it is genuine SLACK that no input forces: over 2×10^7
+aggressively-adversarial qubit triples (incl. `||A||,||C|| ~ ε/ξ`), `||[A,C]||`
+never exceeds even the REDUCED bound `(2ε/ξ)(||A||+||C||)` — max ratio `0.895`. So
+the faithful non-vacuity oracle for the self-term is the EXACT-FORMULA equality
+(`bound == (2ε/ξ)(||A||+||C||+ε/ξ)`), NOT a "reduced-bound violation" witness (which
+cannot exist for `d=2`). The paper's bound is still correct (an upper bound); it is
+just not tight at this primitive in the qubit case. Tested in
+`tests/test_transitivity_almost.c`. (rac-iu1.6)
+
 ---
 
 ## §D — Local-to-Global framework (L1424–1596)
