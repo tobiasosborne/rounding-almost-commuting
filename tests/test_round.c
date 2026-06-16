@@ -43,6 +43,16 @@
 #include "rac/rac_pauli.h"
 #include "rac/rac_qubit2x2.h"
 #include "rac/rac_round.h"
+#include "rac_adversarial.h" /* deterministic Delta >< eta straddle pivot (rac-a6m.1) */
+
+/* Julia-generated triangle fixtures (rac-4ak.2): independent recomputation of the
+ * MECHANICAL rounding rac_round_hamiltonian_d must reproduce (tools/
+ * gen_fixtures_triangle.jl). Guarded so deleting the .inc.h leaves the suite
+ * building (graceful skip), exactly like the sibling test_ucp_d24.c:38. */
+#if __has_include("fixtures_triangle.inc.h")
+#include "fixtures_triangle.inc.h"
+#define RAC_HAVE_TRIANGLE_FIXTURES 1
+#endif
 
 /* ---- helpers ------------------------------------------------------------- */
 
@@ -651,6 +661,90 @@ static void test_snapping_coverage(char *summary)
             e1, mte2);
 }
 
+/* ---- corpus fixture: the Delta >< eta_2 STEP-A straddle --------------------
+ * rac_adv_gap_at (rac_adversarial.h, FINDINGS §E2/§A6) builds a 2x2 with gap
+ * EXACTLY eta + delta. Here eta = eta_2 = eps^{1/3} is the STEP-A gapped/degenerate
+ * threshold (rac_round_pivot.c: a component with gap >= eta_2 is a valid Case-2b
+ * pivot; below it the factor is snapped). We assert the +-delta knob STRADDLES the
+ * threshold deterministically — a wrong-branch bug at Delta >< eta_2 flips which
+ * side delta selects. */
+static void test_corpus_gap_straddle(char *summary)
+{
+    const double eps = 1e-3;
+    const double eta_2 = cbrt(eps); /* eps^{1/3} = 0.1, the STEP-A threshold */
+    const double delta = 1e-9;
+
+    double _Complex Aabove[4], Abelow[4];
+    rac_adv_gap_at(Aabove, eta_2, +delta);
+    rac_adv_gap_at(Abelow, eta_2, -delta);
+    double g_above = rac_2x2_gap_d(Aabove);
+    double g_below = rac_2x2_gap_d(Abelow);
+
+    assert(fabs(g_above - (eta_2 + delta)) < 1e-14 &&
+           "corpus: Delta(A) = eta_2 + delta exactly (above)");
+    assert(g_above >= eta_2 && g_below < eta_2 &&
+           "corpus: +delta gapped (>= eta_2), -delta degenerate (< eta_2) -- STEP A decision");
+    assert((g_above - eta_2) * (g_below - eta_2) < 0.0 &&
+           "corpus: the +-delta knob STRADDLES the eta_2 threshold");
+    sprintf(summary,
+            "corpus gap-straddle: Delta-eta_2 = %+.1e (gapped arm) / %+.1e "
+            "(snap arm) at eta_2 = eps^{1/3} = %.3f",
+            g_above - eta_2, g_below - eta_2, eta_2);
+}
+
+/* ---- JULIA-FIXTURE CROSS-CHECK: rac_round output == fixture hat_h (rac-4ak.2) -
+ * For each Julia-generated triangle fixture (tools/gen_fixtures_triangle.jl), build
+ * the 3-term Hamiltonian from the fixture's INPUT terms, run the FULL pipeline
+ * rac_round_hamiltonian_d, and assert each rounded term equals the fixture's
+ * MECHANICAL hat_h_{i,j} to ~1e-10 -- a C-vs-Julia cross-check against an
+ * INDEPENDENT recomputation, not author-typed numbers. Also re-asserts the
+ * theorem guarantees (exact commutation + 216 eps^{1/6}) on the same instance. */
+#ifdef RAC_HAVE_TRIANGLE_FIXTURES
+static void test_triangle_fixtures(char *summary)
+{
+    double worst = 0.0;
+    for (int fi = 0; fi < RAC_TRIANGLE_NFIX; fi++) {
+        const rac_triangle_fixture *f = &rac_triangle_fixtures[fi];
+        rac_term_t terms[3];
+        for (int e = 0; e < 3; e++) {
+            terms[e].s = f->s[e]; terms[e].r = f->r[e];
+            for (int k = 0; k < 16; k++)
+                terms[e].h[k] = f->h_re[e * 16 + k] + f->h_im[e * 16 + k] * I;
+        }
+        rac_hamiltonian_t H = {3, 3, terms};
+        rac_rounded_t out = {0};
+        double mte = rac_round_hamiltonian_d(&out, &H, f->eps);
+        double bound = 216.0 * pow(f->eps, 1.0 / 6.0);
+
+        /* theorem guarantees on the same instance. */
+        assert(out.max_pair_comm <= 1e-10 &&
+               "fixture: Hhat must commute exactly (eq:exact-commutation)");
+        assert(mte <= bound + 1e-9 &&
+               "fixture: ||hat_h - h|| <= 216 eps^{1/6}");
+
+        /* THE cross-check: each rounded term == the Julia MECHANICAL hat_h. */
+        for (int e = 0; e < 3; e++) {
+            assert(out.Hhat.terms[e].s == f->s[e] &&
+                   out.Hhat.terms[e].r == f->r[e] &&
+                   "fixture: rounded support (s,r) must match the fixture");
+            for (int k = 0; k < 16; k++) {
+                double _Complex want =
+                    f->hat_h_re[e * 16 + k] + f->hat_h_im[e * 16 + k] * I;
+                double d = cabs(out.Hhat.terms[e].h[k] - want);
+                if (d > worst) worst = d;
+                assert(d < 1e-10 &&
+                       "fixture: rac_round output != Julia hat_h_{i,j} (C-vs-Julia)");
+            }
+        }
+        rac_rounded_clear(&out);
+    }
+    sprintf(summary,
+            "triangle fixtures (%d, Julia-generated): rac_round output == hat_h, "
+            "worst entry residual %.2e (< 1e-10)",
+            RAC_TRIANGLE_NFIX, worst);
+}
+#endif
+
 /* ---- unused-helper guards (some helpers used only by certain paths) ------- */
 static void touch_unused(void)
 {
@@ -661,14 +755,24 @@ static void touch_unused(void)
 int main(void)
 {
     srand(20260615u);
-    char s1[512], s2[512], s3[512], s4[512], s5[512];
+    char s1[512], s2[512], s3[512], s4[512], s5[512], s6[512];
     touch_unused();
     test_triangle(s1);
     test_eps0_oracle(s2);
     test_random_bound(s3);
     test_double_vs_arb(s4);
     test_snapping_coverage(s5);
+    test_corpus_gap_straddle(s6);
     printf("test_round: all assertions passed\n");
-    printf("  %s\n  %s\n  %s\n  %s\n  %s\n", s1, s2, s3, s4, s5);
+    printf("  %s\n  %s\n  %s\n  %s\n  %s\n  %s\n", s1, s2, s3, s4, s5, s6);
+#ifdef RAC_HAVE_TRIANGLE_FIXTURES
+    {
+        char s7[512];
+        test_triangle_fixtures(s7);
+        printf("  %s\n", s7);
+    }
+#else
+    printf("  triangle fixtures: none (fixtures_triangle.inc.h not generated yet)\n");
+#endif
     return 0;
 }

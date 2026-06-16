@@ -54,6 +54,7 @@
 
 #include "rac/rac_qubit2x2.h"
 #include "rac/rac_simdiag.h"
+#include "rac_test.h"   /* shared harness: RAC_CHECK*, rac_assert_certified (rac-a6m.3) */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -281,29 +282,9 @@ static void test_noncommuting_doc(void)
 }
 
 /* ---- test 5: double vs arb@prec=53, certified ----------------------------- */
-
-#define RAC_ARB_SLACK  1e-12
-#define RAC_ARB_RADMAX 1e-10
-
-/* CERTIFIED containment (mirrors test_pinch.c assert_certified): the prec=53
- * double value lies in the arb ball WIDENED by a small slack (catches a biased
- * midpoint), AND the original ball radius is tight (rejects a junk-wide ball). */
-static void assert_certified(const arb_t ball, double dval)
-{
-    arb_t wide, slack;
-    arf_t y;
-    arb_init(wide); arb_init(slack); arf_init(y);
-    arb_set(wide, ball);
-    arb_set_d(slack, RAC_ARB_SLACK);
-    arb_add_error(wide, slack);
-    arf_set_d(y, dval);
-    assert(arb_contains_arf(wide, y) &&
-           "arb certification: double value escapes widened ball");
-    double rad = mag_get_d(arb_radref(ball));
-    assert(rad < RAC_ARB_RADMAX &&
-           "arb certification: ball radius too wide (not a tight enclosure)");
-    arb_clear(wide); arb_clear(slack); arf_clear(y);
-}
+/* The previously-inline RAC_ARB_SLACK / RAC_ARB_RADMAX / assert_certified now
+ * live in the shared harness (tests/rac_test.h, bead rac-a6m.3); use
+ * rac_assert_certified / RAC_CHECK_CERTIFIED below. */
 
 /* the eigenvalues {a1,a2} are an unordered SET; certify whichever ordering the
  * double path produced lands inside the corresponding arb ball. We sort both. */
@@ -316,8 +297,8 @@ static void assert_pair_certified(const arb_t p1, const arb_t p2, double d1,
     const arb_struct *plo = (m1 <= m2) ? p1 : p2;
     const arb_struct *phi = (m1 <= m2) ? p2 : p1;
     double dlo = d1 <= d2 ? d1 : d2, dhi = d1 <= d2 ? d2 : d1;
-    assert_certified(plo, dlo);
-    assert_certified(phi, dhi);
+    RAC_CHECK_CERTIFIED(plo, dlo);
+    RAC_CHECK_CERTIFIED(phi, dhi);
 }
 
 static void check_double_vs_arb(const double _Complex A[4],
@@ -539,5 +520,6 @@ int main(void)
     test_double_vs_arb();
     test_near_zero_norm_arb_finite();
     printf("test_simdiag: all assertions passed\n");
+    rac_test_report("test_simdiag");
     return 0;
 }

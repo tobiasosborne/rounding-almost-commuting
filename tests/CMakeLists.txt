@@ -12,9 +12,26 @@
 set(RAC_WARN_FLAGS -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes)
 
 # `slow` set: the arb-heavy / large-n drivers that should stay out of the
-# sub-second `ctest -L fast` laptop gate. Empty for now (only the smoke test
-# exists); populate as Layer 0+ certification drivers land.
-set(RAC_SLOW_TESTS )
+# sub-second `ctest -L fast` laptop gate. test_round_large_m_scaling sweeps
+# structured 1D-chain / 2D-grid families to m ~ 264 terms (O(m^2) pairwise
+# commutator scans, many small eigensolves), so it runs seconds, not sub-second.
+set(RAC_SLOW_TESTS
+    test_round_large_m_scaling)
+
+# --- Shared non-driver test helpers -----------------------------------------
+# tests/rac_*.c are NOT test drivers (no main()) — they are the shared
+# adversarial-instance corpus (rac_adversarial.c, bead rac-a6m.1). Archive them
+# once into a static support lib that every test links, mirroring the sibling's
+# aic_testsupport. The glob matches `rac_*.c` (helpers), never `test_*.c`
+# (drivers); CONFIGURE_DEPENDS picks up new helpers on rebuild.
+file(GLOB RAC_TEST_HELPERS CONFIGURE_DEPENDS
+     ${CMAKE_CURRENT_SOURCE_DIR}/rac_*.c)
+add_library(rac_testsupport STATIC ${RAC_TEST_HELPERS})
+target_compile_options(rac_testsupport PRIVATE ${RAC_WARN_FLAGS})
+# -Itests so the helpers see rac_adversarial.h; rac_static carries the project
+# include dirs + the flint/lapacke/lapack/blas/m link line as PUBLIC usage reqs.
+target_include_directories(rac_testsupport PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(rac_testsupport PUBLIC rac_static)
 
 file(GLOB RAC_TEST_SRCS CONFIGURE_DEPENDS
      ${CMAKE_CURRENT_SOURCE_DIR}/test_*.c)
@@ -24,7 +41,7 @@ foreach(_src ${RAC_TEST_SRCS})
   add_executable(${_name} ${_src})
   target_compile_options(${_name} PRIVATE ${RAC_WARN_FLAGS})
   target_include_directories(${_name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(${_name} PRIVATE rac_static)
+  target_link_libraries(${_name} PRIVATE rac_static rac_testsupport)
 
   add_test(NAME ${_name} COMMAND ${_name})
 

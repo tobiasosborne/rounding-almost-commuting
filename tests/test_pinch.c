@@ -34,6 +34,8 @@
 
 #include "rac/rac_pinch.h"
 #include "rac/rac_qubit2x2.h"
+#include "rac_test.h"        /* shared harness: RAC_CHECK*, rac_assert_certified (rac-a6m.3) */
+#include "rac_adversarial.h" /* deterministic ill-conditioned pinch pivot (rac-a6m.1) */
 
 /* ---- helpers ------------------------------------------------------------- */
 
@@ -275,28 +277,11 @@ static void acb_commutator(acb_mat_t out, const acb_mat_t B, const acb_mat_t A,
     acb_mat_clear(BA); acb_mat_clear(AB);
 }
 
-/* CERTIFIED containment (mirrors test_qubit2x2.c FIX #3): the prec=53 double
- * value lies in the arb ball WIDENED by a small slack (catches a biased
- * midpoint), AND the original ball radius is tight (rejects a junk-wide ball). */
-#define RAC_ARB_SLACK  1e-12
-#define RAC_ARB_RADMAX 1e-10
-
-static void assert_certified(const arb_t ball, double dval)
-{
-    arb_t wide, slack;
-    arf_t y;
-    arb_init(wide); arb_init(slack); arf_init(y);
-    arb_set(wide, ball);
-    arb_set_d(slack, RAC_ARB_SLACK);
-    arb_add_error(wide, slack);
-    arf_set_d(y, dval);
-    assert(arb_contains_arf(wide, y) &&
-           "arb certification: double value escapes widened ball");
-    double rad = mag_get_d(arb_radref(ball));
-    assert(rad < RAC_ARB_RADMAX &&
-           "arb certification: ball radius too wide (not a tight enclosure)");
-    arb_clear(wide); arb_clear(slack); arf_clear(y);
-}
+/* The comfortable-gap CERTIFIED containment (RAC_ARB_SLACK / RAC_ARB_RADMAX /
+ * assert_certified) now lives in the shared harness (tests/rac_test.h, bead
+ * rac-a6m.3); use RAC_CHECK_CERTIFIED below. The near-threshold path keeps its
+ * OWN Delta-scaled assert_certified_nt (test 8) — that one does not go through
+ * the fixed-RADMAX harness predicate. */
 
 /* worst entrywise error between an acb_mat midpoint and a double row-major buf. */
 static double acb_mat_vs_d_mid_err(const acb_mat_t M, const double _Complex D[4])
@@ -347,8 +332,8 @@ static void check_double_vs_arb(const double _Complex A[4],
     rac_2x2_gap_arb(agap, Am, prec);        /* Delta(A)        */
     arb_div(arhs, anum, agap, prec);        /* ||[B,A]||/Delta(A) */
 
-    assert_certified(alhs, lhs_d);
-    assert_certified(arhs, rhs_d);
+    RAC_CHECK_CERTIFIED(alhs, lhs_d);
+    RAC_CHECK_CERTIFIED(arhs, rhs_d);
     /* and the two CERTIFIED balls must overlap (the equality holds in arb). */
     assert(arb_overlaps(alhs, arhs) &&
            "arb: ||B-P_A(B)|| ball does not overlap ||[B,A]||/Delta(A) ball");
@@ -649,6 +634,35 @@ static void test_degenerate_doc(void)
            "degenerate pivot must be detectable via Delta(A) == 0");
 }
 
+/* ---- corpus fixture: the DETERMINISTIC ill-conditioned pinch pivot ---------
+ * rac_adv_small_gap (rac_adversarial.h, FINDINGS §C7) is the closed-form analogue
+ * of this file's rand_rotated_pivot: a shifted + rotated pivot with EXACT gap g, so
+ * both §C7 anti-vacuity channels fire. We assert the thm:pinch exact equality
+ * (main.tex:1232) holds at the boundary g ~ sqrt(DBL_EPSILON) to the §C7 operating-
+ * envelope tolerance ~DBL_EPSILON/g, on the deterministic instance (reproducible,
+ * unlike the random sweep above). */
+static void test_corpus_small_gap(void)
+{
+    const double _Complex B[4] = {0, 1, 1, 0}; /* X: a non-commuting probe */
+    /* MILD g = 1.0: well-conditioned, equality to ~1e-12. */
+    double _Complex A[4];
+    rac_adv_small_gap(A, 1.0);
+    assert(fabs(rac_2x2_gap_d(A) - 1.0) < 1e-14 && "corpus: Delta(A) = g (mild)");
+    check_exact_equality(A, B);
+
+    /* LETHAL g = sqrt(DBL_EPSILON) ~ 1.5e-8: 1/Delta ~ 6.7e7; the equality holds to
+     * the §C7 envelope ~DBL_EPSILON/g ~ 1.5e-8, NOT 1e-12. */
+    const double g = sqrt(DBL_EPSILON);
+    rac_adv_small_gap(A, g);
+    double _Complex P[4], diff[4];
+    rac_2x2_pinch_d(P, A, B);
+    sub4(diff, B, P);
+    double lhs = rac_2x2_opnorm_d(diff);
+    double rhs = rac_2x2_commutator_norm_d(B, A) / rac_2x2_gap_d(A);
+    assert(fabs(lhs - rhs) < 100.0 * DBL_EPSILON / g &&
+           "corpus §C7: pinch equality holds to ~DBL_EPSILON/g at the lethal gap");
+}
+
 int main(void)
 {
     srand(20260615u);
@@ -660,6 +674,8 @@ int main(void)
     test_near_threshold_mechanism();
     test_near_threshold_arb();
     test_degenerate_doc();
+    test_corpus_small_gap();
     printf("test_pinch: all assertions passed\n");
+    rac_test_report("test_pinch");
     return 0;
 }

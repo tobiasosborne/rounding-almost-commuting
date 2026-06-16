@@ -85,6 +85,8 @@
 
 #include "rac/rac_qubit2x2.h"
 #include "rac/rac_transitivity.h"
+#include "rac_test.h"       /* shared harness: RAC_CHECK*, rac_assert_certified (rac-a6m.3) */
+#include "rac_watchdog.h"   /* canonical fork+SIGALRM fail-loud watchdog (rac-a6m.2) */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -278,81 +280,68 @@ static void test_nonzero_residual(void)
 }
 
 /* ---- test 2c: gap-precondition death oracle (the ESSENTIAL hypothesis) ----- */
+/* Migrated from the bare fork()+waitpid `residual_aborts` (no timeout) to the
+ * canonical rac_watchdog_assert_failloud (tests/rac_watchdog.{c,h}, bead
+ * rac-a6m.2): a child that HANGS instead of aborting is now SIGKILLed and
+ * reported at the 20s watchdog rather than left to the CMake 120s kill, AND a
+ * silent exit-0 (the guard did NOT fire) is now a failure, AND a needle pins the
+ * abort REASON to the gap assert (rac_transitivity.c:56) — was a bare SIGABRT
+ * check that any abort, for any reason, would have satisfied.
+ *
+ * The watchdog signature is void(*)(void), so each abort case is a no-arg child
+ * that builds its own fixture (A, C diagonal in the pivot's eigenbasis -> they
+ * commute with any diagonal B and with each other, so the ONLY precondition a
+ * sub-threshold pivot can trip is the gap assert, isolating it as the death
+ * cause). The fixtures are file-static so the gap-sanity check in the parent and
+ * the children share one source of truth. */
+static const double _Complex GAP_A[4]    = {2, 0, 0, -1};
+static const double _Complex GAP_C[4]    = {3, 0, 0, 5};
+static const double _Complex GAP_IEYE[4] = {1, 0, 0, 1};            /* Delta = 0 (footnote) */
+static const double _Complex GAP_BSUB[4] = {2.5e-8, 0, 0, -2.5e-8}; /* Delta = 5e-8 < 1e-7 */
+static const double _Complex GAP_BOK[4]  = {1e-7, 0, 0, -1e-7};     /* Delta = 2e-7 > 1e-7 */
 
-/* Fork a child that calls rac_transitivity_residual_d(A,B,C); return 1 iff the
- * child died by SIGABRT (the fail-loud gap/commutation assert fired). The child
- * silences stderr so the abort message does not clutter the test log. */
-static int residual_aborts(const double _Complex A[4], const double _Complex B[4],
-                           const double _Complex C[4])
-{
-    fflush(NULL);
-    pid_t pid = fork();
-    assert(pid >= 0 && "fork failed");
-    if (pid == 0) {
-        if (!freopen("/dev/null", "w", stderr)) _exit(2);
-        (void)rac_transitivity_residual_d(A, B, C);
-        _exit(0);                                 /* returned -> did NOT abort */
-    }
-    int st;
-    assert(waitpid(pid, &st, 0) == pid && "waitpid failed");
-    return WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT;
-}
+/* needle: the gap assert's string literal (rac_transitivity.c:56). A substring
+ * is enough — assert() stringizes the whole `expr && "msg"` into the message. */
+#define GAP_NEEDLE "Delta(B) <= tol"
+
+static void gap_child_ieye(void) { (void)rac_transitivity_residual_d(GAP_A, GAP_IEYE, GAP_C); }
+static void gap_child_bsub(void) { (void)rac_transitivity_residual_d(GAP_A, GAP_BSUB, GAP_C); }
+static void gap_child_bok(void)  { (void)rac_transitivity_residual_d(GAP_A, GAP_BOK,  GAP_C); }
 
 static void test_gap_precondition_aborts(void)
 {
-    /* A, C exactly diagonal in the pivot's eigenbasis (commute with any diagonal B
-     * and with each other), so the ONLY precondition a sub-threshold pivot trips is
-     * the gap assert (rac_transitivity.c:55) — isolating it as the death cause. */
-    const double _Complex A[4] = {2, 0, 0, -1};
-    const double _Complex C[4] = {3, 0, 0, 5};
-    const double _Complex Ieye[4] = {1, 0, 0, 1};            /* Delta = 0 (footnote) */
-    const double _Complex Bsub[4] = {2.5e-8, 0, 0, -2.5e-8}; /* Delta = 5e-8 < 1e-7 */
-    const double _Complex Bok[4] = {1e-7, 0, 0, -1e-7};      /* Delta = 2e-7 > 1e-7 */
-
     /* sanity on the gaps (so a future RAC_TRANS_GAP_TOL change is caught here too). */
-    assert(rac_2x2_gap_d(Ieye) == 0.0 && rac_2x2_gap_d(Ieye) < RAC_TRANS_GAP_TOL);
-    assert(fabs(rac_2x2_gap_d(Bsub) - 5e-8) < 1e-12 &&
-           rac_2x2_gap_d(Bsub) < RAC_TRANS_GAP_TOL && "Bsub gap must be sub-threshold");
-    assert(fabs(rac_2x2_gap_d(Bok) - 2e-7) < 1e-12 &&
-           rac_2x2_gap_d(Bok) > RAC_TRANS_GAP_TOL && "Bok gap must be super-threshold");
+    assert(rac_2x2_gap_d(GAP_IEYE) == 0.0 && rac_2x2_gap_d(GAP_IEYE) < RAC_TRANS_GAP_TOL);
+    assert(fabs(rac_2x2_gap_d(GAP_BSUB) - 5e-8) < 1e-12 &&
+           rac_2x2_gap_d(GAP_BSUB) < RAC_TRANS_GAP_TOL && "Bsub gap must be sub-threshold");
+    assert(fabs(rac_2x2_gap_d(GAP_BOK) - 2e-7) < 1e-12 &&
+           rac_2x2_gap_d(GAP_BOK) > RAC_TRANS_GAP_TOL && "Bok gap must be super-threshold");
 
-    /* the gap precondition is LOAD-BEARING: the routine MUST abort below tol. */
-    assert(residual_aborts(A, Ieye, C) &&
-           "gap precondition: residual must SIGABRT on B = I (Delta = 0)");
-    assert(residual_aborts(A, Bsub, C) &&
-           "gap precondition: residual must SIGABRT on Delta(B) = 5e-8 < tol");
+    /* the gap precondition is LOAD-BEARING: the routine MUST abort below tol, by
+     * SIGABRT, with the gap-assert needle (not a hang, not a clean exit, not some
+     * other abort). */
+    rac_watchdog_assert_failloud(gap_child_ieye, 20,
+                                 "transitivity gap: B = I (Delta = 0)", GAP_NEEDLE);
+    rac_watchdog_assert_failloud(gap_child_bsub, 20,
+                                 "transitivity gap: Delta(B) = 5e-8 < tol", GAP_NEEDLE);
 
     /* and it must NOT abort just above the threshold (the boundary branch is live,
      * not a blanket reject — so weakening the assert is detectably wrong on BOTH
-     * sides: accept-any -> (Ieye,Bsub) stop aborting; reject-any -> (Bok) aborts). */
-    assert(!residual_aborts(A, Bok, C) &&
-           "gap precondition: residual must NOT abort on Delta(B) = 2e-7 > tol");
+     * sides: accept-any -> (Ieye,Bsub) stop aborting; reject-any -> (Bok) aborts).
+     * Run the valid triple under the SAME watchdog and require a CLEAN exit-0. */
+    int st = 0;
+    char err[256];
+    int finished = rac_watchdog_run(gap_child_bok, 20, 1, &st, err, sizeof err);
+    RAC_CHECK_MSG(finished, "transitivity gap: valid triple HUNG past 20s watchdog");
+    RAC_CHECK_MSG(WIFEXITED(st) && WEXITSTATUS(st) == 0,
+                  "gap precondition: residual must NOT abort on Delta(B) = 2e-7 > tol "
+                  "(boundary branch must stay live). stderr: %s", err);
 }
 
 /* ---- test 3: double vs arb@prec=53, certified ----------------------------- */
-
-#define RAC_ARB_SLACK  1e-12
-#define RAC_ARB_RADMAX 1e-10
-
-/* CERTIFIED containment (mirrors test_pinch.c / test_simdiag.c assert_certified):
- * the prec=53 double value lies in the arb ball WIDENED by a small slack, AND the
- * original ball radius is tight (rejects a junk-wide ball). */
-static void assert_certified(const arb_t ball, double dval)
-{
-    arb_t wide, slack;
-    arf_t y;
-    arb_init(wide); arb_init(slack); arf_init(y);
-    arb_set(wide, ball);
-    arb_set_d(slack, RAC_ARB_SLACK);
-    arb_add_error(wide, slack);
-    arf_set_d(y, dval);
-    assert(arb_contains_arf(wide, y) &&
-           "arb certification: double value escapes widened ball");
-    double rad = mag_get_d(arb_radref(ball));
-    assert(rad < RAC_ARB_RADMAX &&
-           "arb certification: ball radius too wide (not a tight enclosure)");
-    arb_clear(wide); arb_clear(slack); arf_clear(y);
-}
+/* The previously-inline RAC_ARB_SLACK / RAC_ARB_RADMAX / assert_certified now
+ * live in the shared harness (tests/rac_test.h, bead rac-a6m.3); use
+ * RAC_CHECK_CERTIFIED (counted) below. */
 
 static void check_double_vs_arb(const double _Complex A[4],
                                 const double _Complex B[4],
@@ -369,7 +358,7 @@ static void check_double_vs_arb(const double _Complex A[4],
     rac_transitivity_residual_arb(res_a, Am, Bm, Cm, prec);
 
     /* the arb residual certify-contains the double residual with a tight radius. */
-    assert_certified(res_a, res_d);
+    RAC_CHECK_CERTIFIED(res_a, res_d);
     /* the conclusion CERTIFIED: ||[A,C]|| is provably <= a tiny bound (the lemma's
      * [A,C] = 0, main.tex:1376). NOTE: an operator norm is >= 0, so its certified
      * enclosure for a genuinely-zero value is [eps +- delta] with eps,delta ~ 2^-prec
@@ -427,5 +416,6 @@ int main(void)
     test_gap_precondition_aborts();
     test_double_vs_arb();
     printf("test_transitivity: all assertions passed\n");
+    rac_test_report("test_transitivity");
     return 0;
 }

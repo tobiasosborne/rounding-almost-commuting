@@ -34,6 +34,7 @@
 #include <flint/arb.h>
 
 #include "rac/rac_qubit2x2.h"
+#include "rac_adversarial.h" /* saturated ||[A,B]|| = eps witness (rac-a6m.1) */
 
 /* ---- helpers ------------------------------------------------------------- */
 
@@ -580,6 +581,25 @@ static void test_degenerate_arb_finite(void)
     acb_mat_clear(E);
 }
 
+/* ---- corpus fixture: the SATURATED commutator norm ||[A,B]|| = eps ----------
+ * rac_adv_maxcomm (rac_adversarial.h, main.tex:993) gives a 2x2 Hermitian pair with
+ * ||[A,B]|| = eps EXACTLY, the tightest input for any eps-almost-commuting
+ * hypothesis. We cross-check the commutator-norm primitive against this closed-form
+ * value at two budgets and the eps=0 exact-commuting reduction. */
+static void test_corpus_maxcomm(void)
+{
+    double _Complex A[4], B[4];
+    rac_adv_maxcomm(A, B, 0.5);
+    assert(fabs(rac_2x2_commutator_norm_d(A, B) - 0.5) < 1e-13 &&
+           "corpus: ||[A,B]|| = eps = 0.5 (saturated)");
+    rac_adv_maxcomm(A, B, 2.0);
+    assert(fabs(rac_2x2_commutator_norm_d(A, B) - 2.0) < 1e-13 &&
+           "corpus: ||[A,B]|| = eps = 2.0 (maximal qubit commutator)");
+    rac_adv_maxcomm(A, B, 0.0);
+    assert(rac_2x2_commutator_norm_d(A, B) < 1e-15 &&
+           "corpus: eps=0 -> [A,B] = 0 (exact-commuting oracle)");
+}
+
 int main(void)
 {
     srand(20260615u);
@@ -591,6 +611,7 @@ int main(void)
     test_double_vs_arb();
     test_degenerate_eigvals();
     test_degenerate_arb_finite();
+    test_corpus_maxcomm();
     printf("test_qubit2x2: all assertions passed\n");
     return 0;
 }

@@ -80,6 +80,7 @@
 #include "rac/rac_qubit2x2.h"
 #include "rac/rac_pinch.h"
 #include "rac/rac_transitivity_almost.h"
+#include "rac_watchdog.h"   /* canonical fork+SIGALRM fail-loud watchdog (rac-a6m.2) */
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -420,50 +421,89 @@ static void test_double_vs_arb(void)
 }
 
 /* ---- test 6: precondition death oracles (fail-loud, Rule 4) --------------- */
+/* Migrated from the bare fork()+waitpid `bound_aborts` (no timeout) to the
+ * canonical rac_watchdog_assert_failloud (tests/rac_watchdog.{c,h}, bead
+ * rac-a6m.2): a child that HANGS is now SIGKILLed and reported at the 20s
+ * watchdog (was left to the CMake 120s kill), a silent exit-0 (guard did NOT
+ * fire) is now a failure, and a needle pins the abort REASON — the gap assert
+ * (rac_transitivity_almost.c:62) vs the commutation assert (line 74), which a
+ * bare SIGABRT-only check could not distinguish.
+ *
+ * The watchdog signature is void(*)(void), so each abort case is a no-arg child
+ * with its own fixture. B = diag(0.4,-0.4) has Delta(B) = 0.8; A, C diagonal ->
+ * commute with B and each other, so ONLY the gap/eps preconditions can trip. */
 
-static int bound_aborts(const double _Complex A[4], const double _Complex B[4],
-                        const double _Complex C[4], double eps, double xi)
+/* gap-assert needle (rac_transitivity_almost.c:62) and commutation-assert needle
+ * (line 74); substrings of the assert string literals (assert() stringizes the
+ * whole `expr && "msg"`). The two needles are DISJOINT so each pins its own
+ * assert, not just "some abort happened". */
+#define ALMOST_GAP_NEEDLE  "Delta(B) <= xi"
+#define ALMOST_COMM_NEEDLE "||[A,B]|| > eps"
+
+/* (a) Delta(B) = xi EXACTLY (NOT strictly >, main.tex:1407): must abort on gap. */
+static void bound_child_gap_eq(void)
 {
-    fflush(NULL);
-    pid_t pid = fork();
-    assert(pid >= 0 && "fork failed");
-    if (pid == 0) {
-        if (!freopen("/dev/null", "w", stderr)) _exit(2);
-        (void)rac_transitivity_almost_bound_d(A, B, C, eps, xi);
-        _exit(0);
-    }
-    int st;
-    assert(waitpid(pid, &st, 0) == pid && "waitpid failed");
-    return WIFSIGNALED(st) && WTERMSIG(st) == SIGABRT;
+    const double _Complex A[4] = {0.5, 0, 0, -0.3};
+    const double _Complex C[4] = {0.2, 0, 0, 0.7};
+    const double _Complex B[4] = {0.4, 0, 0, -0.4};   /* Delta = 0.8 = xi */
+    (void)rac_transitivity_almost_bound_d(A, B, C, 1e-3, 0.8);
+}
+/* (b) Delta(B) < xi: must abort on gap. */
+static void bound_child_gap_lt(void)
+{
+    const double _Complex A[4] = {0.5, 0, 0, -0.3};
+    const double _Complex C[4] = {0.2, 0, 0, 0.7};
+    const double _Complex B[4] = {0.4, 0, 0, -0.4};   /* Delta = 0.8 < xi = 0.9 */
+    (void)rac_transitivity_almost_bound_d(A, B, C, 1e-3, 0.9);
+}
+/* (c) ||[A,B]|| = 0.1 > eps with the gap fine (xi = 0.1 < 0.8): the COMMUTATION
+ * assert is the cause. In B's eigenbasis |a12| = 0.1/Delta(B) gives ||[A,B]|| = 0.1. */
+static void bound_child_comm(void)
+{
+    double off = 0.1 / 0.8;
+    const double _Complex Abad[4] = {0.5, off, off, -0.3};
+    const double _Complex C[4] = {0.2, 0, 0, 0.7};
+    const double _Complex B[4] = {0.4, 0, 0, -0.4};
+    (void)rac_transitivity_almost_bound_d(Abad, B, C, 1e-3, 0.1);
+}
+/* (d) a VALID super-threshold triple: must NOT abort (boundary branch live). */
+static void bound_child_valid(void)
+{
+    const double _Complex A[4] = {0.5, 0, 0, -0.3};
+    const double _Complex C[4] = {0.2, 0, 0, 0.7};
+    const double _Complex B[4] = {0.4, 0, 0, -0.4};   /* Delta = 0.8 > xi = 0.1 */
+    (void)rac_transitivity_almost_bound_d(A, B, C, 1e-3, 0.1);
 }
 
 static void test_precondition_aborts(void)
 {
-    /* B = diag(0.4, -0.4): Delta(B) = 0.8. A, C diagonal -> commute with B and each
-     * other (so ONLY the gap/eps preconditions can trip). */
-    const double _Complex A[4] = {0.5, 0, 0, -0.3};
-    const double _Complex C[4] = {0.2, 0, 0, 0.7};
-    const double _Complex B[4] = {0.4, 0, 0, -0.4};   /* Delta = 0.8 */
+    /* fixture sanity (parent-side, so a future gap/coupling change is caught here). */
+    const double _Complex B[4] = {0.4, 0, 0, -0.4};
     assert(fabs(rac_2x2_gap_d(B) - 0.8) < 1e-13);
-
-    const double eps = 1e-3;
-    /* (a) Delta(B) = xi EXACTLY (NOT strictly >, main.tex:1407): must abort. */
-    assert(bound_aborts(A, B, C, eps, 0.8) &&
-           "gap precondition: must SIGABRT on Delta(B) = xi (not strictly >)");
-    /* (b) Delta(B) < xi: must abort. */
-    assert(bound_aborts(A, B, C, eps, 0.9) &&
-           "gap precondition: must SIGABRT on Delta(B) < xi");
-    /* (c) ||[A,B]|| > eps: build an A with a coupling forcing ||[A,B]|| = 0.1 > eps,
-     * xi small enough that the gap is fine, so the COMMUTATION assert is the cause.
-     * In B's eigenbasis |a12| = 0.1/Delta(B) gives ||[A,B]|| = 0.1. */
     double off = 0.1 / 0.8;
     const double _Complex Abad[4] = {0.5, off, off, -0.3};
     assert(fabs(rac_2x2_commutator_norm_d(Abad, B) - 0.1) < 1e-12 &&
            "fixture (c): ||[Abad,B]|| must be 0.1");
-    assert(bound_aborts(Abad, B, C, eps, 0.1) &&
-           "commutation precondition: must SIGABRT on ||[A,B]|| > eps");
-    /* (d) a VALID super-threshold triple does NOT abort (boundary branch live). */
-    assert(!bound_aborts(A, B, C, eps, 0.1) &&
+
+    /* the gap precondition is LOAD-BEARING: abort by SIGABRT with the gap needle. */
+    rac_watchdog_assert_failloud(bound_child_gap_eq, 20,
+                                 "almost gap: Delta(B) = xi (not strictly >)",
+                                 ALMOST_GAP_NEEDLE);
+    rac_watchdog_assert_failloud(bound_child_gap_lt, 20,
+                                 "almost gap: Delta(B) < xi", ALMOST_GAP_NEEDLE);
+    /* the commutation precondition is LOAD-BEARING: abort with the COMMUTATION
+     * needle (distinct from the gap needle, so this pins the right assert). */
+    rac_watchdog_assert_failloud(bound_child_comm, 20,
+                                 "almost commutation: ||[A,B]|| > eps",
+                                 ALMOST_COMM_NEEDLE);
+
+    /* (d) a VALID super-threshold triple does NOT abort (boundary branch live).
+     * Run under the SAME watchdog and require a CLEAN exit-0. */
+    int st = 0;
+    char err[256];
+    int finished = rac_watchdog_run(bound_child_valid, 20, 1, &st, err, sizeof err);
+    assert(finished && "valid triple HUNG past 20s watchdog");
+    assert(WIFEXITED(st) && WEXITSTATUS(st) == 0 &&
            "valid triple: must NOT abort (Delta(B)=0.8 > xi=0.1, hypotheses hold)");
 }
 

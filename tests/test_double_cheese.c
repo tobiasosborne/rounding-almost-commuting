@@ -51,6 +51,15 @@
 #include "rac/rac_pinch.h"
 #include "rac/rac_qubit2x2.h"
 
+/* Julia-generated triangle fixtures (rac-4ak.2): the INPUT terms h_{i,j} come
+ * from an INDEPENDENT Julia recomputation (tools/gen_fixtures_triangle.jl), not
+ * author-typed numbers. Guarded so deleting the .inc.h leaves the suite building
+ * (graceful skip), exactly like the sibling test_ucp_d24.c:38. */
+#if __has_include("fixtures_triangle.inc.h")
+#include "fixtures_triangle.inc.h"
+#define RAC_HAVE_TRIANGLE_FIXTURES 1
+#endif
+
 /* ---- helpers ------------------------------------------------------------- */
 
 static double frand(void) { return 2.0 * ((double)rand() / RAND_MAX) - 1.0; }
@@ -129,22 +138,33 @@ static void test_triangle_oracle(void)
     const double _Complex X[4]  = {0, 1, 1, 0};
     const double _Complex Z[4]  = {1, 0, 0, -1};
     const double _Complex P0[4] = {1, 0, 0, 0};   /* |0><0| */
-    const double _Complex P1[4] = {0, 0, 0, 1};   /* |1><1| */
-    double _Complex XP0[16], ZP1[16], h12[16];
-    double _Complex XX[16], h13[16];
-    double _Complex P0X[16], P1Z[16], h23[16];
+    double _Complex h12[16], h13[16], h23[16];
 
-    /* h_12 = X (x) |0><0| + (1/100) Z (x) |1><1|  (qubit1 first, qubit2 second) */
-    kron22(XP0, X, P0);
-    kron22(ZP1, Z, P1);
+#ifdef RAC_HAVE_TRIANGLE_FIXTURES
+    /* INPUT terms from the INDEPENDENT Julia recomputation (rac-4ak.2): take the
+     * first fixture (any eps -- the inputs are eps-independent main.tex:826-830).
+     * Supports {(0,1),(0,2),(1,2)} map to h12, h13, h23 (FINDINGS-§A3 oracle). */
+    const rac_triangle_fixture *f = &rac_triangle_fixtures[0];
+    double _Complex *dst[3] = {NULL, NULL, NULL};
+    for (int e = 0; e < 3; e++) {
+        if (f->s[e] == 0 && f->r[e] == 1) dst[e] = h12;
+        else if (f->s[e] == 0 && f->r[e] == 2) dst[e] = h13;
+        else if (f->s[e] == 1 && f->r[e] == 2) dst[e] = h23;
+        assert(dst[e] && "fixture support not in {(0,1),(0,2),(1,2)} (triangle)");
+        for (int k = 0; k < 16; k++)
+            dst[e][k] = f->h_re[e * 16 + k] + f->h_im[e * 16 + k] * I;
+    }
+#else
+    /* fallback (fixture not generated): hand-built inputs, main.tex:826-830. */
+    const double _Complex P1[4] = {0, 0, 0, 1};   /* |1><1| */
+    double _Complex XP0[16], ZP1[16], XX[16], P0X[16], P1Z[16];
+    kron22(XP0, X, P0); kron22(ZP1, Z, P1);
     for (int k = 0; k < 16; k++) h12[k] = XP0[k] + 0.01 * ZP1[k];
-    /* h_13 = X (x) X */
     kron22(XX, X, X);
     for (int k = 0; k < 16; k++) h13[k] = XX[k];
-    /* h_23 = |0><0| (x) X + (1/100) |1><1| (x) Z  (qubit2 first, qubit3 second) */
-    kron22(P0X, P0, X);
-    kron22(P1Z, P1, Z);
+    kron22(P0X, P0, X); kron22(P1Z, P1, Z);
     for (int k = 0; k < 16; k++) h23[k] = P0X[k] + 0.01 * P1Z[k];
+#endif
 
     /* pivots: R_1=X, R_2=|0><0| (gap 1), R_3=X. */
     double _Complex out[16], target[16];
