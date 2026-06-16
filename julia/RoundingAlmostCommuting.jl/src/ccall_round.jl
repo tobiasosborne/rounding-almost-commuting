@@ -92,15 +92,35 @@ function _hamiltonian_cterms(H::RacHamiltonian)
     return ct
 end
 
+# The eps-SCALED return-path norm tolerance (eq:overall-rounding-term-error,
+# main.tex:1619). The rounding theorem bounds the per-term rounding error by
+#     ||hat_h_I - h_I|| <= 216 eps^{1/6},
+# so a rounded output is norm-bounded by the triangle inequality
+#     ||hat_h_I|| <= ||h_I|| + ||hat_h_I - h_I|| <= 1 + 216 eps^{1/6}
+# (the input hypothesis ||h_I|| <= 1, main.tex:1605). RacTerm's nrm_atol is the
+# tolerance ABOVE 1 (the check is ||h|| <= 1 + nrm_atol, types.jl:85), so the
+# principled return-path value is exactly 216 eps^{1/6}. This admits EVERY valid
+# rounded/Delta output (the C library rac_round.c:46 asserts ||h|| <= 1 on INPUTS
+# only; snapping to lambda_max*I plus the global pinch reconstruction legitimately
+# gives ||hat_h_I|| ~ 1.1 at eps = 1e-2 on generic terms) while still REJECTING a
+# genuinely garbage output (e.g. a norm-50 term) at small eps — unlike the old flat
+# 216.0, which accepted anything up to ||h|| = 217 regardless of eps.
+_rounding_nrm_atol(eps::Real)::Float64 = 216.0 * eps^(1 / 6)
+
 # Inverse: a C term array (already copied into a Vector{_CTerm}) -> RacHamiltonian.
 # Each NTuple{16} is unflattened back to a 4x4 ComplexF64 matrix. `n` is the qubit
-# count (the driver preserves it from the input). check=false-equivalent: the
-# rounded terms are validated by RacTerm's own constructor (Hermitian / ||h||<=1).
-function _cterms_hamiltonian(ct::Vector{_CTerm}, n::Int)
+# count (the driver preserves it from the input). The rounded terms are validated by
+# RacTerm's constructor (Hermiticity at the TIGHT atol) but with the eps-SCALED norm
+# tolerance nrm_atol = 216 eps^{1/6} (see _rounding_nrm_atol above): this unmarshals C
+# OUTPUTS (rounded Hhat / reduction Delta / hamsim Delta), which are NOT
+# hypothesis-constrained in norm but ARE bounded by 1 + 216 eps^{1/6}. `eps` MUST be
+# threaded from the driver call so the ceiling tracks the input commutator budget.
+function _cterms_hamiltonian(ct::Vector{_CTerm}, n::Int; eps::Real)
+    nrm_atol = _rounding_nrm_atol(eps)
     rt = Vector{RacTerm}(undef, length(ct))
     for (k, c) in enumerate(ct)
         h = _unflatten_4x4(collect(c.h))
-        rt[k] = RacTerm(Int(c.s), Int(c.r), h; n=n)
+        rt[k] = RacTerm(Int(c.s), Int(c.r), h; n=n, nrm_atol=nrm_atol)
     end
     return RacHamiltonian(n, rt)
 end
@@ -135,7 +155,7 @@ function _round_hamiltonian(H::RacHamiltonian, eps::Float64)::RacRounded
             mhat == m || error("rac_round_hamiltonian_d: out.Hhat.m=$mhat != input m=$m")
             # Copy the C-malloc'd term array (rac_term_t[mhat]) into a Julia Vector.
             cterms = unsafe_wrap(Array, r.Hhat.terms, mhat; own=false)
-            Hhat = _cterms_hamiltonian(Vector{_CTerm}(cterms), Int(r.Hhat.n))
+            Hhat = _cterms_hamiltonian(Vector{_CTerm}(cterms), Int(r.Hhat.n); eps=eps)
             # Copy the C-malloc'd per-term errors (double[mhat]).
             te = copy(unsafe_wrap(Array, r.term_err, mhat; own=false))
             RacRounded(Hhat, te, Float64(r.bound), Float64(r.max_term_err),

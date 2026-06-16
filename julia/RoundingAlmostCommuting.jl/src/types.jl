@@ -45,8 +45,20 @@ hypotheses, main.tex:1605):
   * `h` is 4×4 — `DimensionMismatch`;
   * `h` is Hermitian to `atol` (`h_I` Hermitian, main.tex:1605) — `ArgumentError`
     naming the measured `‖h − h'‖`;
-  * unit norm `‖h‖ ≤ 1 + atol` (`‖h_I‖ ≤ 1`, main.tex:1605; asserted at round
+  * unit norm `‖h‖ ≤ 1 + nrm_atol` (`‖h_I‖ ≤ 1`, main.tex:1605; asserted at round
     time, rac_round.h:94) — `ArgumentError` naming the measured `‖h‖`.
+
+`nrm_atol` (default `atol`) is the SEPARATE tolerance ABOVE 1 for the `‖h‖ ≤ 1 +
+nrm_atol` check. It defaults to the tight `atol` for INPUT terms (the hypothesis is
+`‖h_I‖ ≤ 1`), but the RETURN-PATH unmarshaller `_cterms_hamiltonian` (ccall_round.jl)
+passes the ε-SCALED value `216 ε^{1/6}` (`_rounding_nrm_atol`) for ROUNDED OUTPUTS: the
+rounding theorem and the C library (rac_round.c:46 asserts `‖h‖ ≤ 1` on INPUTS only) do
+NOT constrain the output norm — snapping to `λ_max·I` plus the global pinch
+reconstruction can legitimately produce a rounded term with `‖ĥ_I‖ > 1`, but only up to
+the ceiling `‖ĥ_I‖ ≤ ‖h_I‖ + ‖ĥ_I − h_I‖ ≤ 1 + 216 ε^{1/6}`
+(eq:overall-rounding-term-error, main.tex:1619; ≈1.1 at `ε = 1e-2` on generic terms).
+The ε-scaled ceiling still rejects a genuinely garbage (e.g. norm-50) output at small
+`ε`. The Hermiticity check stays at the tight `atol` on both paths.
 """
 struct RacTerm
     s::Int                      # qubit index, 0 ≤ s < r  (rac_term_t.s)
@@ -58,7 +70,8 @@ struct RacTerm
     # exact-type call like RacTerm(0, 1, ::Matrix{ComplexF64}). Mirrors the
     # CertifiedBracket inner-constructor pattern (types_core.jl).
     function RacTerm(s::Integer, r::Integer, h::AbstractMatrix;
-                     n::Union{Integer,Nothing}=nothing, atol::Real=1e-9)
+                     n::Union{Integer,Nothing}=nothing, atol::Real=1e-9,
+                     nrm_atol::Real=atol)
         0 ≤ s || throw(ArgumentError("RacTerm: s=$s must be ≥ 0 (rac_round.h:96, 0 ≤ s < r < n)"))
         s < r || throw(ArgumentError("RacTerm: need s < r, got s=$s, r=$r (the ordered pair; rac_round.h:96)"))
         if n !== nothing
@@ -72,7 +85,7 @@ struct RacTerm
             throw(ArgumentError("RacTerm: h not Hermitian — ‖h − h'‖ = $herm > atol = $atol " *
                                 "(h_I must be Hermitian, main.tex:1605)"))
         nrm = opnorm(H)
-        nrm ≤ 1 + atol ||
+        nrm ≤ 1 + nrm_atol ||
             throw(ArgumentError("RacTerm: ‖h‖ = $nrm > 1 (unit norm ‖h_I‖ ≤ 1 required, main.tex:1605)"))
         return new(Int(s), Int(r), H)
     end

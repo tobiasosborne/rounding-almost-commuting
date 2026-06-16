@@ -117,6 +117,18 @@ include("api_qubit.jl")
 include("ccall_apps.jl")
 include("ccall_apps_sim.jl")
 
+# The low-level @ccall wrappers over the NEW partition-function cores (double path,
+# rac_partition.h, bead rac-gf8.8): the dense Z / free energy (rac_partition_Z_d /
+# rac_free_energy_d), the classical exact-Z of an exactly-commuting model
+# (rac_partition_commuting_d), the O(n) chain transfer-matrix Z (rac_partition_transfer_d),
+# and the double-path smallest-eigenvalue extractor rac_lambda_min_herm_d (rac_weyl.h:75 —
+# previously only the _arb companion was bound). Reuses the _CTerm/_CHam mirrors +
+# _with_cham GC.@preserve helper from ccall_round.jl / ccall_apps.jl (the cores take a
+# rac_hamiltonian_t* and return a plain double). Defines the INTERNAL _partition_Z /
+# _free_energy / _partition_commuting / _partition_transfer / _lambda_min_herm verbs.
+# Included AFTER ccall_apps.jl (needs _with_cham). bead rac-gf8.8.
+include("ccall_partition.jl")
+
 # The high-level idiomatic verbs over the applications, each with the
 # keep-the-abort-out-of-Julia hypothesis pre-checks. Split for the 200-LOC limit:
 # api_apps.jl holds the shared guards + aclh_to_clh / in_np / poly_threshold;
@@ -124,6 +136,63 @@ include("ccall_apps_sim.jl")
 # AFTER it). bead rac-8f7.8.
 include("api_apps.jl")
 include("api_apps_sim.jl")
+
+# Condensed-matter MODEL BUILDERS (epic rac-gf8, bead rac-gf8.1): the named instance
+# generators tfim_chain / ising_grid_2d / near_commuting_chain that emit a
+# RacHamiltonian (the 2-local input of thm:transforming-hamiltonian) for the study
+# comparing rounding vs perturbation theory vs exact results. Each returns (H, s) with
+# the whole-H unit-norm scale s, and has a `..._epsilon` companion that MEASURES the
+# realized max pairwise commutator (the eps hypothesis, Rule 4) via max_pair_commutator
+# (ccall_round.jl). Pure Julia (LinearAlgebra) + the existing rac_round verbs; no new C.
+# Included AFTER the api_*/ccall_round layer (it consumes RacHamiltonian/RacTerm +
+# max_pair_commutator). bead rac-gf8.1.
+include("models.jl")
+
+# The EXACT (Jordan-Wigner free-fermion) solver for the 1D TFIM (epic rac-gf8, bead
+# rac-gf8.2): the INDEPENDENT analytic ground truth against which the rounding output
+# and perturbation theory are compared. Thermodynamic ground energy per site via the
+# Pfeuty 1970 complete-elliptic-integral form (e(g) = -(2J/π)(1+g) E(4g/(1+g)²)) with
+# an AGM elliptic-E engine + a Gauss-Legendre direct-integral cross-check; the finite-n
+# even-parity-sector grid energy; the small-g PT series; the gap Δ=2J(1-g); and the
+# thermodynamic free-energy density. Pure Julia (LinearAlgebra only); NO rac/librac
+# dependency (it is the baseline, on a different code path — Rule 5/6). bead rac-gf8.2.
+include("freefermion.jl")
+
+# The UNCAPPED exact-diagonalization baseline (epic rac-gf8, bead rac-gf8.3): tensor-lift
+# a RacHamiltonian (the 2-local input of thm:transforming-hamiltonian) to the full 2^n
+# dense Hermitian and read ground_energy (λ_min) / spectrum / partition_function /
+# free_energy by LinearAlgebra — UNCAPPED, bypassing the n≤4 cap of the C application
+# cores (rac_aclh.h:101, RAC_ACLH_MAX_QUBITS=4). The lift reproduces the C
+# rac_aclh_assemble_full_d layout bit-for-bit where the cap permits (the cross-check),
+# then extends to any n. Plus classical_log_partition_function for the diagonal
+# (exactly-commuting rounded) model. Pure Julia (LinearAlgebra); reuses RacHamiltonian +
+# nqubits/terms. Included AFTER types/freefermion. bead rac-gf8.3.
+include("ed.jl")
+
+# The PERTURBATION-THEORY reference curves (epic rac-gf8, bead rac-gf8.4): the small-FIELD
+# TFIM ground-energy series tfim_pt_series(g; order) (e_PT/J = -1 - g²/4 - g⁴/64 - g⁶/256,
+# the weak-field regime of eq:ising, main.tex:185; Pfeuty 1970/Sachdev) and the small-β
+# HIGH-temperature free-energy density tfim_hte_free_energy(H, β) to O(β), built from the
+# LOCAL traces tfim_trace / tfim_trace_sq (summed over the 2-local terms, O(m²) tiny
+# traces — NEVER the 2ⁿ matrix). Both are analytic references on a DIFFERENT code path
+# from the dense ED (ed.jl) and the free-fermion solver (freefermion.jl) — Rule 5/6.
+# Pure Julia (LinearAlgebra); reuses RacHamiltonian/RacTerm. Included AFTER
+# types/models/freefermion (the default-order tfim_pt_series == tfim_pt_energy_density,
+# the cross-check the test pins). bead rac-gf8.4.
+include("perturbation.jl")
+
+# The HIGH-LEVEL idiomatic verbs over the C partition-function cores (api over
+# ccall_partition.jl, bead rac-gf8.8): the C (LAPACK) thermodynamic potentials
+# partition_function_c / free_energy_c (the librac counterparts of the pure-Julia ED
+# partition_function / free_energy in ed.jl — a DIFFERENT code path, the cross-check
+# baseline, Rule 5/6), the classical exact-Z of an exactly-commuting model
+# (partition_function_commuting / free_energy_commuting), the O(n) chain transfer-matrix
+# Z (partition_function_transfer), and lambda_min (the C smallest-eigenvalue extractor,
+# double-path companion of the certified rac_lambda_min_herm_arb). Each pre-checks beta>0
+# and the dense 2^n cap in Julia first (keep-the-abort-out-of-Julia, mirror of api.jl).
+# Included AFTER ed.jl (lambda_min(::RacHamiltonian) uses hamiltonian_matrix; the
+# docstrings reference ground_energy / partition_function / free_energy). bead rac-gf8.8.
+include("api_partition.jl")
 
 """
     rac_version() -> String
@@ -158,5 +227,35 @@ export aclh_to_clh, in_np, poly_threshold,
        gibbs_reduction, gibbs_continuity_check, gibbs_trace_norm,
        comham_factorize, comham_sk_gate_count,
        hamsim_decompose, hamsim_gate_complexity
+# the condensed-matter model builders (models.jl, bead rac-gf8.1): the named instance
+# generators + their MEASURED-eps companions (Rule 4) + the shared grid edge set
+export tfim_chain, tfim_chain_epsilon,
+       ising_grid_2d, ising_grid_2d_epsilon,
+       near_commuting_chain, near_commuting_chain_epsilon,
+       grid_edges
+# the EXACT free-fermion TFIM solver (freefermion.jl, bead rac-gf8.2): the analytic
+# ground truth (dispersion, thermodynamic + finite-n ground energy, PT series, gap,
+# free-energy density) + the complete elliptic integral E it rests on
+export ellipE,
+       tfim_dispersion,
+       tfim_gs_energy_density, tfim_gs_energy_density_integral, tfim_gs_energy_finite,
+       tfim_pt_energy_density, tfim_gap, tfim_free_energy_density
+# the UNCAPPED exact-diagonalization baseline (ed.jl, bead rac-gf8.3): the dense lift +
+# ground energy / spectrum / partition function / free energy (uncapped in n), and the
+# classical (diagonal-model) partition function for the exactly-commuting rounded output
+export hamiltonian_matrix, ground_energy, spectrum,
+       partition_function, log_partition_function,
+       free_energy, free_energy_density, classical_log_partition_function
+# the PERTURBATION-THEORY reference curves (perturbation.jl, bead rac-gf8.4): the
+# small-field RS ground-energy series (truncatable order), the high-temperature
+# free-energy density, and the LOCAL (no-2ⁿ) traces Tr H / Tr H² it rests on
+export tfim_pt_series, tfim_trace, tfim_trace_sq, tfim_hte_free_energy
+# the C (LAPACK) partition-function verbs (api_partition.jl, bead rac-gf8.8): the dense
+# Z / free energy (the librac counterparts of the ED partition_function / free_energy),
+# the classical exact-Z + free energy of an exactly-commuting model, the O(n) chain
+# transfer-matrix Z, and the C smallest-eigenvalue extractor lambda_min
+export partition_function_c, free_energy_c,
+       partition_function_commuting, free_energy_commuting,
+       partition_function_transfer, lambda_min
 
 end # module RoundingAlmostCommuting

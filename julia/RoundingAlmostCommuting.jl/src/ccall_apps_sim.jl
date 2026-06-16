@@ -110,10 +110,13 @@ function _hamsim_decompose(H::RacHamiltonian, eps::Float64)::RacHamsim
               (Ptr{_CHamsim}, Ptr{_CHam}, Cdouble), out_ref, ham_ref, eps)
         try
             c = out_ref[]
-            Hhat = _unmarshal_rounded(c.Hhat)
+            Hhat = _unmarshal_rounded(c.Hhat; eps=eps)
             md = Int(c.Delta.m)
             dterms = unsafe_wrap(Array, c.Delta.terms, md; own=false)
-            Delta = _cterms_hamiltonian(Vector{_CTerm}(dterms), Int(c.Delta.n))
+            # Delta_I = h_I - hat_h_I has per-term norm <= 216 eps^{1/6}
+            # (eq:overall-rounding-term-error, main.tex:1619) — well within the
+            # eps-scaled ceiling 1 + 216 eps^{1/6} the same nrm_atol enforces.
+            Delta = _cterms_hamiltonian(Vector{_CTerm}(dterms), Int(c.Delta.n); eps=eps)
             RacHamsim(Hhat, Delta, Float64(c.alpha_A), Float64(c.alpha_B),
                       Float64(c.bound_B), Float64(c.bound_A), Float64(c.decomp_resid))
         finally

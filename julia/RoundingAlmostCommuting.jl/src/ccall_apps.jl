@@ -106,11 +106,13 @@ end
 
 # Copy a C-owned rac_rounded_t (read by value as a _CRounded; its terms/term_err
 # pointers are still C-malloc'd) into a native RacRounded (deep copy). Mirror of the
-# unmarshal in ccall_round.jl:_round_hamiltonian, factored for reuse here.
-function _unmarshal_rounded(r::_CRounded)
+# unmarshal in ccall_round.jl:_round_hamiltonian, factored for reuse here. `eps` is
+# threaded to _cterms_hamiltonian for the eps-SCALED return-path norm tolerance
+# 216 eps^{1/6} (eq:overall-rounding-term-error, main.tex:1619; see ccall_round.jl).
+function _unmarshal_rounded(r::_CRounded; eps::Real)
     mhat = Int(r.Hhat.m)
     cterms = unsafe_wrap(Array, r.Hhat.terms, mhat; own=false)
-    Hhat = _cterms_hamiltonian(Vector{_CTerm}(cterms), Int(r.Hhat.n))
+    Hhat = _cterms_hamiltonian(Vector{_CTerm}(cterms), Int(r.Hhat.n); eps=eps)
     te = copy(unsafe_wrap(Array, r.term_err, mhat; own=false))
     return RacRounded(Hhat, te, Float64(r.bound), Float64(r.max_term_err),
                       Float64(r.max_pair_comm))
@@ -134,7 +136,7 @@ function _aclh_to_clh(H::RacHamiltonian, eps::Float64, a::Float64, b::Float64)::
                        Ptr{_CRounded}, Ptr{Cdouble}, Ptr{Cdouble}, Ptr{Cdouble}),
                       ham_ref, eps, a, b, hp_ref, ap, bp, gammap)
         try
-            Hhat = _unmarshal_rounded(hp_ref[])
+            Hhat = _unmarshal_rounded(hp_ref[]; eps=eps)
             RacAclh(Hhat, a, b, Float64(ap[]), Float64(bp[]), Float64(gammap[]),
                     Float64(shift))
         finally

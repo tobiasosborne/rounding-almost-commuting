@@ -163,3 +163,50 @@ function almost_commuting_triangle(rng, eps::Real)
         RacTerm(0, 2, h02; n=3),
     ])
 end
+
+# A GENERIC (NON-classical) eps-almost-commuting Hamiltonian whose rounded output has a
+# term of ||hat_h_I|| > 1, exercising the RETURN-PATH norm tolerance (rac-gf8.13). This
+# is the compact in-suite replica of docs/plots/grid_scaling_lib.jl:build_struct_grid,
+# the construction that first hit the >1-norm output. Mechanism: each term is diagonal
+# in a PRODUCT eigenbasis U_s (x) U_r of single-qubit Haar-ish unitaries (so the
+# backbone is non-classical but the terms pairwise commute), normalized to UNIT norm
+# ||h_I|| = 1, plus a small generic Hermitian perturbation scaled so ||[h_I,h_J]|| <= eps
+# (the thm:transforming-hamiltonian hypothesis, main.tex:1607). Because the per-qubit
+# pivots differ across the terms sharing a qubit, the lemma:double-extra-cheese
+# (main.tex:1809) global pinch reconstruction sums to ||hat_h_I|| > 1 — NOT constrained
+# by the theorem, but bounded by 1 + 216 eps^{1/6} (eq:overall-rounding-term-error,
+# main.tex:1619). Deterministic given `rng`. Returns (H, cin) with cin = measured
+# pairwise commutator (<= eps).
+function generic_almost_commuting(rng, n::Integer, edges, eps::Real)
+    # NB: the helper closures use FRESH local names (g_, M_) so their assignments do NOT
+    # capture/clobber the outer `h0`/`pert` accumulators (a Julia closure-capture trap).
+    _runit2(g_) = Matrix(qr(randn(g_, ComplexF64, 2, 2)).Q)          # Haar-ish 2x2 unitary
+    _hunit4(g_) = (M_ = randn(g_, ComplexF64, 4, 4); M_ = (M_ + M_') / 2; M_ ./ opnorm(M_))
+    U = [_runit2(rng) for _ in 1:n]
+    h0 = Vector{Matrix{ComplexF64}}()
+    pert = Vector{Matrix{ComplexF64}}()
+    for (s, r) in edges
+        Q = kron(U[s + 1], U[r + 1])                                # product eigenbasis
+        h = Q * Diagonal(randn(rng, 4)) * Q'; h = (h + h') / 2      # diagonal in Q => commutes
+        push!(h0, h ./ opnorm(h)); push!(pert, _hunit4(rng))
+    end
+    mk(raw) = RacHamiltonian(n, [RacTerm(edges[e][1], edges[e][2], raw[e] ./ opnorm(raw[e]); n=n)
+                                 for e in eachindex(edges)])
+    # shrink the perturbation scale delta until the realized commutator drops to <= eps
+    # (so the INPUT honours ||[h_I,h_J]|| <= eps); the backbone alone has cmax ~ 0.
+    delta = eps / 8; H = mk(h0); cmax = 0.0
+    for _ in 1:60
+        H = mk([h0[e] .+ delta .* pert[e] for e in eachindex(edges)])
+        cmax = max_pair_commutator(H)
+        cmax ≤ eps && return H, cmax
+        delta *= (eps / cmax) * 0.9
+    end
+    return H, cmax
+end
+
+# The deterministic K4 instance whose rounding exercises the >1-norm return path
+# (rac-gf8.13): 4 qubits, complete graph (6 terms), eps = 1e-2, seed 0x29 -> the
+# rounded term on (0,1) reaches ||hat_h_{0,1}|| = 1.101 (the path the flat 216.0 hid).
+const GENERIC_K4_EDGES = [(0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)]
+generic_norm_gt1_hamiltonian() =
+    generic_almost_commuting(MersenneTwister(0x29), 4, GENERIC_K4_EDGES, 1e-2)

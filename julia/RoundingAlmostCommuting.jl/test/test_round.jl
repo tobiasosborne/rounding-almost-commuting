@@ -216,6 +216,56 @@ end
     @test max_pair_commutator(rounded(R)) ≤ 1e-10
 end
 
+@testset "RN return-path norm tolerance: ||hat_h_I|| > 1 unmarshals (rac-gf8.13)" begin
+    # The rounding theorem does NOT constrain the OUTPUT norm: snapping to lambda_max*I
+    # plus the lemma:double-extra-cheese global pinch (main.tex:1809) can give a rounded
+    # term with ||hat_h_I|| > 1, bounded by 1 + 216 eps^{1/6}
+    # (eq:overall-rounding-term-error, main.tex:1619). The return-path unmarshaller
+    # _cterms_hamiltonian must ADMIT these via the eps-scaled nrm_atol = 216 eps^{1/6}
+    # (NOT the old flat 216.0 that accepted any norm up to 217). This testset is
+    # MUTATION-NON-VACUOUS: it forces the >1-norm path and asserts it round-trips.
+    eps = 1e-2
+    H, cin = generic_norm_gt1_hamiltonian()          # generic (non-classical) K4, n=4, m=6
+    @test cin ≤ eps + 1e-12                           # the INPUT honours ||[h_I,h_J]|| <= eps
+    # the input terms are genuinely NON-classical (not Z-basis diagonal): off-diagonal
+    # mass present, so this is not a disguised commuting-triangle instance.
+    @test any(t -> norm(matrix(t) - Diagonal(diag(matrix(t)))) > 0.1, terms(H))
+
+    R = round_hamiltonian(H, eps)                     # unmarshals WITHOUT error (the fix)
+    out_norms = [opnorm(matrix(t)) for t in terms(rounded(R))]
+    nmax = maximum(out_norms)
+    # (1) the >1-norm path is ACTUALLY exercised (mutation-non-vacuous): if a future
+    #     change made every output ||hat_h_I|| <= 1, this fixture would no longer test
+    #     the loosened tolerance, so we PIN nmax > 1.
+    @test nmax > 1.0
+    @test count(>(1.0), out_norms) ≥ 1
+    # (2) every valid output stays under the eps-scaled ceiling 1 + 216 eps^{1/6}.
+    ceil = 1 + 216.0 * eps^(1/6)                      # = 101.26 at eps=1e-2
+    @test all(≤(ceil), out_norms)
+    # (3) it round-trips: the rounded Ĥ commutes EXACTLY and meets the per-term bound.
+    @test max_pair_commutator(R) ≤ 1e-10
+    @test max_pair_commutator(rounded(R)) ≤ 1e-10
+    @test max_term_error(R) ≤ 216.0 * eps^(1/6) + 1e-9
+    @test [support(t) for t in terms(rounded(R))] == GENERIC_K4_EDGES   # locality preserved
+
+    # (4) the eps-scaled tolerance EXPRESSION (_rounding_nrm_atol) is exactly 216 eps^{1/6}
+    #     (tolerance ABOVE 1, matching RacTerm's ||h|| <= 1 + nrm_atol check, types.jl:85).
+    @test _RACR._rounding_nrm_atol(eps) ≈ 216.0 * eps^(1/6)
+
+    # (5) the TRIPWIRE still bites: a genuinely garbage term (norm 50) is REJECTED at a
+    #     small eps where the ceiling is tight (1 + 216*(1e-9)^{1/6} = 7.83 < 50). The
+    #     old flat 216.0 would have ADMITTED it (ceiling 217); the eps-scaled value does
+    #     NOT — this is the whole point of replacing the bare 216.0.
+    eps_small = 1e-9
+    atol_small = _RACR._rounding_nrm_atol(eps_small)
+    @test 1 + atol_small < 50                          # the ceiling is below the garbage norm
+    garbage = ComplexF64[50 0 0 0; 0 50 0 0; 0 0 0 0; 0 0 0 0]   # Hermitian, norm 50
+    @test opnorm(garbage) ≈ 50.0
+    @test_throws ArgumentError RacTerm(0, 1, garbage; n=4, nrm_atol=atol_small)
+    # ... while the SAME garbage WOULD have slipped through the OLD flat 216.0 (ceiling 217).
+    @test RacTerm(0, 1, garbage; n=4, nrm_atol=216.0) isa RacTerm
+end
+
 @testset "RA double vs arb @ prec=53: certified ball contains double, hi <= bound" begin
     H = triangle_hamiltonian()
     eps = 1e-6

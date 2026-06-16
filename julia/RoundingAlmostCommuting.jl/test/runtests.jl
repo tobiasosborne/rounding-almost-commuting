@@ -67,6 +67,26 @@ include("fixtures.jl")   # shared deterministic Hamiltonian constructors
         include("test_apps.jl")
     end
 
+    @testset "models (tfim_chain / ising_grid_2d / near_commuting_chain)" begin
+        include("test_models.jl")
+    end
+
+    @testset "freefermion (exact TFIM: dispersion / e(g) / finite-n / PT / gap / f)" begin
+        include("test_freefermion.jl")
+    end
+
+    @testset "ed (uncapped ED: lift==C / λ_min==free-fermion / Z / rounded-classical)" begin
+        include("test_ed.jl")
+    end
+
+    @testset "perturbation (PT series e_PT(g;order) / HTE f(β) from local Tr H, Tr H²)" begin
+        include("test_perturbation.jl")
+    end
+
+    @testset "partition (C Z/F == ED; free_energy_commuting(rounded) == dense; transfer)" begin
+        include("test_partition.jl")
+    end
+
     @testset "arb certifiers (bead rac-8f7.7)" begin
         include("test_arb.jl")
     end

@@ -78,7 +78,11 @@ end
             :rac_comham_factorize_d, :rac_comham_sk_gate_count,
             :rac_hamsim_decompose_d, :rac_hamsim_clear,
             :rac_hamsim_gate_complexity)
-    for s in (qubit..., pauli..., pipeline..., arb..., apps...)
+    # The partition-function cores (bead rac-gf8.8): dense Z / free energy, the classical
+    # commuting Z, the O(n) transfer Z, and the double-path lambda_min extractor.
+    partition = (:rac_partition_Z_d, :rac_free_energy_d, :rac_partition_commuting_d,
+                 :rac_partition_transfer_d, :rac_lambda_min_herm_d)
+    for s in (qubit..., pauli..., pipeline..., arb..., apps..., partition...)
         @test s in registered  # family member $(s) must be in _ALL_SYMS
     end
     # And rac_version itself stays registered.

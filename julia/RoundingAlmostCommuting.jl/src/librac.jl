@@ -117,6 +117,19 @@ const _SYM_HAMSIM_DECOMPOSE_D     = Ref{Ptr{Cvoid}}(C_NULL)  # rac_hamsim.h:122
 const _SYM_HAMSIM_CLEAR           = Ref{Ptr{Cvoid}}(C_NULL)  # rac_hamsim.h:126
 const _SYM_HAMSIM_GATE_COMPLEXITY = Ref{Ptr{Cvoid}}(C_NULL)  # rac_hamsim.h:136
 
+# --- partition-function cores (double path), bead rac-gf8.8 (epic rac-gf8) ---
+#   Z         : dense Tr e^{-beta H} via the assembled 2^n spectrum (lambda_min-shifted)
+#   free_eng  : f = -(1/beta) ln Z, the same lambda_min-shifted logsumexp
+#   Z_comm    : the CLASSICAL exact-Z of an exactly-commuting Hhat via the joint eigenbasis
+#   Z_transfer: the O(n) chain transfer-matrix Z for an exactly-commuting 1D open chain
+#   lambda_min: smallest eigenvalue of a row-major n x n Hermitian (double path; the
+#               _arb companion rac_lambda_min_herm_arb is already bound above).
+const _SYM_PARTITION_Z_D          = Ref{Ptr{Cvoid}}(C_NULL)  # rac_partition.h:98
+const _SYM_FREE_ENERGY_D          = Ref{Ptr{Cvoid}}(C_NULL)  # rac_partition.h:105
+const _SYM_PARTITION_COMMUTING_D  = Ref{Ptr{Cvoid}}(C_NULL)  # rac_partition.h:120
+const _SYM_PARTITION_TRANSFER_D   = Ref{Ptr{Cvoid}}(C_NULL)  # rac_partition.h:152
+const _SYM_LAMBDA_MIN_HERM_D      = Ref{Ptr{Cvoid}}(C_NULL)  # rac_weyl.h:75
+
 # (symbol :name, the Ref to fill) — iterated by __init__. Grows as binding beads
 # land; keep grouped by family so a wrapper and its registry entry stay adjacent.
 const _ALL_SYMS = (
@@ -160,6 +173,12 @@ const _ALL_SYMS = (
     (:rac_hamsim_decompose_d,           _SYM_HAMSIM_DECOMPOSE_D),
     (:rac_hamsim_clear,                 _SYM_HAMSIM_CLEAR),
     (:rac_hamsim_gate_complexity,       _SYM_HAMSIM_GATE_COMPLEXITY),
+    # partition-function cores (bead rac-gf8.8)
+    (:rac_partition_Z_d,                _SYM_PARTITION_Z_D),
+    (:rac_free_energy_d,                _SYM_FREE_ENERGY_D),
+    (:rac_partition_commuting_d,        _SYM_PARTITION_COMMUTING_D),
+    (:rac_partition_transfer_d,         _SYM_PARTITION_TRANSFER_D),
+    (:rac_lambda_min_herm_d,            _SYM_LAMBDA_MIN_HERM_D),
 )
 
 function __init__()
