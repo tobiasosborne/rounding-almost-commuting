@@ -7,6 +7,11 @@ julia/**/LocalPreferences.toml
 *.cov
 *.jl.*.cov
 
+# Documenter generated site + docs Manifest (regeneratable; the docs env is
+# isolated and [sources]-pinned, so the Manifest is reproducible from a clone)
+docs/build/
+docs/Manifest.toml
+
 # editor / OS cruft
 *.o
 *.swp
@@ -16,3 +21,6 @@ julia/**/LocalPreferences.toml
 .dolt/
 *.db
 .beads-credential-key
+
+# docs/plots regeneratable env Manifest
+docs/plots/Manifest.toml

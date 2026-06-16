@@ -38,6 +38,15 @@ commute exactly. The qubit-1/qubit-3 rewrites use `|0><0|=(I+Z)/2`,
 `|1><1|=(I-Z)/2`, giving `(1/2)(X±(1/100)Z)` components (L869–871, L885–888);
 pinching in the X basis drops the `1/100 Z` pieces. The abstract triangle
 (L483–495) fixes the setup. This is the project's Rule-6 cross-check.
+RESOLVED (bead rac-4ak.3): the abstract triangle (L483–535) is now a SECOND
+oracle alongside the concrete one. `tools/oracle_abstract_triangle.jl` realizes
+the gap-or-snap walk-through (eq:almost-commuting-A-B propagation L507–510, the
+exact pinch equality `||B-P_A(B)||=||[B,A]||/Delta(A)` thm:pinch@1232, the snap
+equality `||A-S(A)||=Delta(A)` snapping-lemma@1334, both arms of the η=√ε
+decision L528–535) independently in Julia (no ccall), asserts both exact
+equalities to residual 0.0 before emitting `tests/oracle_abstract_triangle.inc.h`,
+which `tests/test_abstract_triangle.c` re-checks through librac (pinch/snap/gap),
+13 checks green.
 
 **§A4 (typo).** L491: `\hat{H} = \hat h_{1,2} + \hat h_{13} + \hat h_{1,3}`
 repeats `\hat h_{1,3}`; the last term should be `\hat h_{2,3}` (and the subscript

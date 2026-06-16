@@ -1,0 +1,12 @@
+[deps]
+CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+RoundingAlmostCommuting = "4e4073d6-bcb6-4c2b-9eff-d64d84518cc9"
+
+# The package under documentation is a local, unregistered dev dependency. The
+# `[sources]` entry makes `Pkg.instantiate()` then `julia --project=docs/plots
+# docs/plots/<script>.jl` regenerate the figures from a fresh clone. Path is
+# relative to this file (docs/plots/). Mirror of the sibling docs/plots, which
+# path-dev-depends on its package the same way (see docs/Project.toml).
+[sources]
+RoundingAlmostCommuting = {path = "../../julia/RoundingAlmostCommuting.jl"}
