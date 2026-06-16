@@ -87,6 +87,7 @@ makedocs(
             "The two small parameters"          => "explanation/two_parameters.md",
             "Architecture: C + FLINT + Julia"   => "explanation/architecture.md",
             "Design decisions and known limits" => "explanation/design_limits.md",
+            "CM comparison: round vs PT vs exact" => "explanation/cm_comparison.md",
         ],
         "Reference" => [
             "Overview"          => "reference/index.md",

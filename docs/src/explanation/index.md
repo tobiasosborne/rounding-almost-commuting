@@ -12,6 +12,7 @@ task-oriented recipes see [How-to guides](../howto/index.md); for walkthroughs s
 | [The two small parameters](two_parameters.md) | ``\varepsilon`` (commutator budget) vs ``\eta`` (gap threshold), and ``\varepsilon^{1/6}`` vs ``\varepsilon^{1/3}`` |
 | [Architecture: C + FLINT + Julia](architecture.md) | the three-layer software stack and why it is not pure Julia |
 | [Design decisions and known limits](design_limits.md) | the qubit-only miracle, the bound's size, and what is out of scope |
+| [CM comparison: round vs PT vs exact](cm_comparison.md) | the condensed-matter study: 1D TFIM, 2D near-CLH, partition functions; certified-vs-empirical gaps |
 
 The canonical ground truth is the paper source `paper/src/main.tex`
 (arXiv:2605.26096); every nontrivial claim on these pages is anchored to a line
