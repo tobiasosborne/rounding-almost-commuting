@@ -10,17 +10,26 @@ version = "0.1.0"
 # NO PYTHON. This is the tracer-bullet increment: only rac_version is bound.
 
 [deps]
-Libdl       = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
-Preferences = "21216c6a-2e73-6563-6e65-726566657250"
+Libdl         = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+Preferences   = "21216c6a-2e73-6563-6e65-726566657250"
+Printf        = "de0858da-6303-5e67-8744-51eddeeeb8d7"
 
 [compat]
-julia       = "1.10"
-Libdl       = "1"
-Preferences = "1"
-Test        = "1"
+julia         = "1.10"
+Libdl         = "1"
+LinearAlgebra = "1"
+Preferences   = "1"
+Printf        = "1"
+# test-only deps (extras); Aqua's deps_compat requires a bound for every extra too.
+Aqua          = "0.8"
+Random        = "1"
+Test          = "1"
 
 [extras]
-Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+Aqua   = "4c88cf16-eb10-579e-8560-4a9242c79595"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+Test   = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test"]
+test = ["Test", "Random", "Aqua"]
