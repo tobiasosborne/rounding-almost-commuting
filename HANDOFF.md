@@ -13,6 +13,15 @@ everything, cross-checks over unit tests, the bound is the spec). The paper's
 algorithm is already constructive, so the work is faithful implementation +
 bound certification, not constructivization.
 
+## Current state (2026-06-16)
+
+**LATEST: sibling-parity build-out complete — see "Task 6" at the bottom of this
+file.** The algorithm core was done 2026-06-15 (Tasks 1-5); Task 6 brings the
+*surrounding* package up to the sibling `../almost-idempotent-channels` standard:
+full Julia bindings (4728 tests), a Documenter.jl docs site, a benchmark suite,
+an adversarial/stress/watchdog test layer, independent oracles, and
+install/export/pkg-config + LICENSE. Everything below (Tasks 1-5) still holds.
+
 ## Current state (2026-06-15)
 
 **Done — Task 1: paper decomposition.** The paper is decomposed into ground-truth
@@ -170,8 +179,20 @@ Solovay–Kitaev (`.6`), Low–Wiebe interaction-picture sim (`.7`).
 **No open work.** Possible future polish (all optional, untracked): simplify the
 now-redundant §C8 consumer workarounds back to the root-fixed frontier primitive
 (`rac_transitivity_arb`, `rac_transitivity_almost_arb`, `rac_commutator_tri_arb`,
-`rac_simdiag_arb`); add the abstract-triangle (`main.tex:483`) as a second oracle;
-install/export/pkg-config (deferred from the build skeleton).
+`rac_simdiag_arb`); install/export/pkg-config (deferred from the build skeleton).
+
+**Done (bead rac-4ak.3): abstract-triangle second oracle.** The abstract triangle
+(`main.tex:483-535`, the gap-or-snap walk-through) is now an oracle, complementing
+the concrete triangle (`main.tex:748-910`, `tools/oracle_triangle.jl`).
+`tools/oracle_abstract_triangle.jl` independently realizes (in Julia, no ccall)
+the eq:almost-commuting-A-B propagation (`main.tex:507-510`), the exact pinch
+equality `||B-P_A(B)||=||[B,A]||/Delta(A)` (thm:pinch@1232), and the snap equality
+`||A-S(A)||=Delta(A)` (snapping lemma@1334) under the eta=sqrt(eps) gap-or-snap
+decision (`main.tex:528-535`); it asserts both exact equalities to residual 0.0
+(gate 1e-12) before emitting `tests/oracle_abstract_triangle.inc.h`. The C
+consumer `tests/test_abstract_triangle.c` re-checks the SAME equalities through
+librac (`rac_2x2_pinch_d`/`rac_2x2_snap_d`/`rac_2x2_gap_d`), 13 checks green;
+mutation-proven (corrupt the fixture gap -> SIGABRT). FINDINGS §A3 item closed.
 
 ## Methodology notes (carry forward)
 
@@ -188,3 +209,80 @@ install/export/pkg-config (deferred from the build skeleton).
   op-norm via LAPACKE_zheev + `acb_mat_eig_global_enclosure`).
 - Beads: prefix `rac`; epics `rac-iu1` (Layer 0-2), `rac-h2h` (Layer 3-5). No
   remote, so the bd "git push" session protocol does not apply.
+
+## Task 6 — sibling-parity build-out (epics rac-3d1/3md/a6m/4ak/8f7/d3a): COMPLETE
+
+Brought the package surrounding the (already complete) algorithm core up to the
+sibling `../almost-idempotent-channels` standard. A gap analysis registered **44
+beads across 6 epics**, all closed. Orchestrated as background Workflows: three
+file-disjoint wave-1 streams (Julia on `build/`; C build-out on an isolated
+`build-parity/`; docs-prose), a wave-2 docs stream, then an adversarial review +
+verify pass. All wave artifacts verified on disk + green; review found **7
+findings, all minor, 0 critical/major**, all fixed (below).
+
+Final verified state (2026-06-16):
+- **C suite:** `build/` (default, bench OFF) `ctest` **33/33**; with
+  `-DRAC_BUILD_BENCH=ON` **39/39** (24 original + 8 adversarial/oracle fast + 1
+  slow stress + 6 bench). Zero warnings.
+- **Julia:** `Pkg.test()` **4728/4728** (was a 21-LOC smoke test binding only
+  `rac_version`).
+- **Docs:** `julia --project=docs include("docs/make.jl")` builds clean, doctests
+  EXECUTE against `librac`; only the intentional no-remote navbar warning (Rule 13).
+
+What landed, by epic:
+- **rac-8f7 julia-api:** `julia/.../src` 4 -> 34 files (~5000 LOC): value-types
+  mirroring the C structs (ABI offsets asserted via `offsetof` probe), marshalling
+  for the row-major 4x4/16-entry complex ABI, `librac.jl` symbol table, 7 ccall
+  layers (63 ccall sites: qubit toolbox, Pauli, the `rac_round` headline, arb
+  certified checkers, the Section-6 apps), idiomatic `api.jl` + `show.jl`, and a
+  13-file test suite + Aqua. Tests are non-vacuous: triangle rounds to bound 21.6
+  with exact commutation + locality; mutation-non-vacuous bound sweep.
+- **rac-d3a docs:** `ALGORITHM.md` (1093 L, 22 module sections, every claim cited
+  to `main.tex`), `MODULE_PLAN.md` (351 L), a 24-page Diataxis Documenter.jl site
+  (`docs/`) with executed `@example`/`jldoctest` against the real verbs, `README.md`
+  57 -> 325 L (badges; the stale "stack is an open decision" line removed),
+  `docs/plots/` (4 figure generators + PNGs), `docs/adversarial/` catalog.
+- **rac-3md bench:** `bench/rac_bench.h` (BENCH-line harness mirroring
+  `aic_bench.h`), 6 benches (smoke, qubit2x2, opnorm, pauli, round, threshold),
+  CMake `RAC_BUILD_BENCH` (OFF default) + `make bench`, `PROFILING.md` (23 KB,
+  measured: double-vs-arb ratios, O(m) pipeline scaling, near-threshold 1/Delta
+  ball blow-up with the precision lever).
+- **rac-a6m adversarial:** `tests/rac_adversarial.{h,c}` evil-input corpus,
+  `rac_watchdog.{c,h}` (fork+SIGALRM, self-tested), `rac_test.h` shared harness +
+  certified ball-close predicates, stress drivers for FINDINGS C7 (small-gap
+  conditioning), C8 (arb_sqrt zero-straddle), the Delta><eta branch flip, and
+  large-m `rac_round` scaling. The 2 ad-hoc death-oracles migrated to the watchdog.
+- **rac-4ak tooling:** `tools/` independent Julia oracles (explicit triangle
+  `main.tex:748-910` matching `hat_h_ij` to ~4e-16; abstract triangle; adversarial
+  fixtures), committed `tests/fixtures_triangle.inc.h` + `fixtures_adversarial.inc.h`
+  golden masters wired into the C tests (replacing hand-typed constants), `make
+  fixtures` (deterministic, stable sha256).
+- **rac-3d1 packaging:** `LICENSE` (AGPL-3.0, byte-identical to the sibling),
+  install/export rules, `cmake/RACConfig.cmake.in` + `cmake/rac.pc.in` (verified
+  installing to `/tmp/racinst`), `make install`.
+
+Review findings fixed (all minor): (1-3) ALGORITHM.md citation slips — A_1/A_2
+pivot lines transposed (now A_1@879, A_2@861), four invented label *names*
+(`thm:kkr`, `sketch:ham-sim`, `roadmap:abstract-triangle`,
+`example:concrete-triangle` — line numbers were correct, labels don't exist in the
+`.tex`) replaced with descriptive refs, the 2x2 radicand annotated as a derived
+form (not verbatim `main.tex:984`); (4) Julia `Ref{_CRounded}()`/`Ref{_CHamsim}()`
+were uninitialized — now zero-initialized so `rac_*_clear`'s "safe on a zeroed out"
+contract holds on any C return path (`_zero_crounded`/`_zero_chamsim`); (5)
+`flint_arb.jl` hardcodes FLINT 3.0.x struct sizes/offsets — added a load-time
+`flint_version` guard that errors on non-3.x and warns on 3.x != 3.0; (6)
+`test_gap_decision_branch_flip.c` read the arb ball MIDPOINT — now bounds the
+UPPER edge (genuine certified enclosure); (7) `test_round_large_m_scaling.c` +
+`test_adversarial_fixtures.c` rest on live `assert()` — added a local
+`#ifdef NDEBUG #error` guard so a `-DNDEBUG` build fails loud, not silently vacuous.
+
+Notes for next session:
+- Canonical build dir is `build/` (default config, bench OFF). Benches:
+  `make bench` (or configure `-DRAC_BUILD_BENCH=ON`). `build-parity/` was a
+  scratch dir during the build-out and has been removed.
+- The docs navbar warning ("repository root URL") is expected and intended: no git
+  remote (Rule 13). `make.jl` documents this with `remotes = nothing`.
+- Optional future polish (untracked, none open): wire `docs/plots` PNGs into the
+  CI-free figure refresh; add the abstract-triangle `main.tex:483` walk-through as a
+  third C oracle; a Mathematica `.wls` third-rung triangle cross-check (the
+  `make fixtures` hook for it exists).
