@@ -52,6 +52,7 @@
 #define LAPACK_COMPLEX_C99
 #include "rac/rac_gibbs.h"
 #include "rac/rac_opnxn.h"
+#include "rac_partition_internal.h"
 
 #include <assert.h>
 #include <complex.h>
@@ -89,13 +90,15 @@ void rac_gibbs_state_d(double _Complex *rho, const double _Complex *H_full,
     int info = LAPACKE_zheev(LAPACK_ROW_MAJOR, 'V', 'U', dim, A, dim, w);
     assert(info == 0 && "rac_gibbs: zheev('V') failed");
 
-    /* Overflow-safe Boltzmann weights: shift by lambda_min (w[0], ascending) so
-     * p_k = e^{-beta(w_k - w_0)} in (0,1]; the shift cancels in p_k/Z. */
-    double lmin = w[0];
+    /* Overflow-safe Boltzmann weights via the SHARED lambda_min-shifted primitive
+     * (rac_partition_internal.h, factored out so the partition path and the Gibbs
+     * state use ONE implementation): p_k = e^{-beta(w_k - lmin)} in (0,1]; the shift
+     * cancels in p_k/Z. */
     double *p = malloc((size_t)dim * sizeof(double));
     assert(p != NULL && "rac_gibbs: allocation failed");
+    (void)rac_part_boltzmann_shifted(p, w, dim, beta);  /* fills p, returns lmin */
     double Z = 0.0;
-    for (int k = 0; k < dim; k++) { p[k] = exp(-beta * (w[k] - lmin)); Z += p[k]; }
+    for (int k = 0; k < dim; k++) Z += p[k];
     assert(Z > 0.0 && "rac_gibbs: partition function must be positive");
 
     /* rho = U diag(p/Z) U^dag (row-major; A[i*dim+k] = U_{ik}). */

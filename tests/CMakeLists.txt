@@ -16,7 +16,8 @@ set(RAC_WARN_FLAGS -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes)
 # structured 1D-chain / 2D-grid families to m ~ 264 terms (O(m^2) pairwise
 # commutator scans, many small eigensolves), so it runs seconds, not sub-second.
 set(RAC_SLOW_TESTS
-    test_round_large_m_scaling)
+    test_round_large_m_scaling
+    test_partition_transfer)   # sweeps 1D chains to n ~ 8000 for the O(n) timing demo
 
 # --- Shared non-driver test helpers -----------------------------------------
 # tests/rac_*.c are NOT test drivers (no main()) — they are the shared
