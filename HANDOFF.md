@@ -286,3 +286,55 @@ Notes for next session:
   CI-free figure refresh; add the abstract-triangle `main.tex:483` walk-through as a
   third C oracle; a Mathematica `.wls` third-rung triangle cross-check (the
   `make fixtures` hook for it exists).
+
+## Task 7 — condensed-matter comparison study (epic rac-gf8): COMPLETE
+
+Compared the rounding algorithm against perturbation theory + EXACT results for
+condensed-matter models, per a verified scoping pass. 13 beads (12 planned + 1
+self-filed followup). New reusable library capability + a docs/research memo.
+
+Verified final state (2026-06-16):
+- **C suite** `build/` 36/36 (adds rac_partition tests); with bench 39/39+.
+- **Julia** `Pkg.test()` 5094/5094 (was 5015; +partition bindings + study modules).
+- **Docs** build EXIT 0 (memo + figures wired in; only the no-remote navbar warning).
+
+New code:
+- C: `src/rac_partition.c` (dense Z + free energy), `rac_partition_commuting.c`
+  (classical exact-Z for a commuting Hhat), `rac_partition_transfer.c` (O(n) chain
+  transfer matrix); `rac_partition_internal.h` shares the lambda_min-shifted
+  logsumexp refactored out of `rac_gibbs.c`. `include/rac/rac_partition.h`.
+- Julia: `src/{models,freefermion,ed,perturbation}.jl` (lattice builders measuring
+  realized eps; free-fermion exact TFIM; uncapped ED; PT + high-T), `ccall_partition.jl`
+  + `api_partition.jl` (verbs partition_function_c/free_energy_c/free_energy_commuting/
+  partition_function_transfer/lambda_min), + test files.
+- `docs/plots/`: tfim_energy.jl, grid_scaling*.jl, free_energy_envelopes.jl,
+  free_energy_pt_vs_round.jl, transfer_matrix_scaling.jl (+ PNGs in docs/src/assets).
+- `docs/research/cm_comparison.md` (+ rendered docs/src/explanation copy) and
+  `docs/research/data/obj{1,2,3}*.md` (committed result tables).
+
+The findings (honest, empirical-foregrounded):
+- **Obj1 (1D TFIM near ferro):** eps=2g/(1+g^2) exactly (weak-field log-log slope
+  0.9998, computed+asserted); rounding DISCARDS the field -> classical Ising
+  (max_pair_comm ~1e-16); per-term error ~h (LINEAR) but ground-ENERGY error
+  = g^2/4 (QUADRATIC, measured slope 2.0018). Exact e(g)=-(2/pi)(1+g)E(4g/(1+g)^2)
+  (Pfeuty 1970); PT -1-g^2/4-g^4/64-g^6/256. Certified 216 eps^{1/6} envelope
+  (147-216) VACUOUS for all physical h. Fails near/above the QCP g>=1.
+- **Obj2 (2D near-CLH, 2-local):** SCOPE CORRECTION — Schuch (arXiv:1105.2843) is
+  4-LOCAL and does NOT apply; the operative result is Bravyi-Vyalyi (2-local CLH in
+  NP, thm:clh-in-np main.tex:1186) -> corollary:NP-Containment. 2D Ising+transverse
+  gap vs independent Lanczos ED (|gap|/bound ~3e-5); grid scaling to n=144/m=264
+  (empirical C << 216, comm 5e-16); NP boundary.
+- **Obj3 (partition functions):** commuting Z_round is classical/exact, computed 3
+  ways agreeing to machine precision; O(n) transfer-matrix vs exponential dense
+  (240,680x faster at n=12, reaching n=40). Capel continuity (prop:continuity
+  main.tex:1925) bounds the GIBBS-STATE TRACE DISTANCE (reference curve, vacuous at
+  beta=0.17 -> 2.9e208); the actual free-energy error obeys the tight 1-Lipschitz
+  (Weyl) per-site bound ||H-Hhat||/n at every beta.
+
+Process: scoping workflow (4 tracks, web-cited) -> wave-1 (C cores + Julia modules,
+disjoint streams) -> wave-2 (rebuild build/ + bindings) -> wave-3 (experiments +
+figures) -> capstone memo -> adversarial PHYSICS-correctness review (3 lenses). The
+review caught a fabricated "measured" eps-slope (hardcoded 0.997, never computed;
+replaced with a genuinely computed+asserted 0.9998) plus Capel-as-free-energy-bound
+overstatement and a 1-Lipschitz-vs-Peierls mislabel — all remediated. rac-gf8.13
+(return-path norm tolerance for ||hat_h||>1 outputs) filed + resolved.
